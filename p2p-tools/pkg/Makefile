@@ -1,6 +1,10 @@
-SCRIPT_NAME := proton-amule-port-sync.sh
-SERVICE_NAME := proton-amule-port-sync.service
-ENV_NAME := proton-amule-port-sync.env
+SCRIPT_NAME := proton-p2p-port-sync.sh
+SERVICE_NAME := proton-p2p-port-sync.service
+ENV_NAME := proton-p2p-port-sync.env
+
+LEGACY_SCRIPT_NAME := proton-amule-port-sync.sh
+LEGACY_SERVICE_NAME := proton-amule-port-sync.service
+LEGACY_ENV_NAME := proton-amule-port-sync.env
 
 DESTDIR ?=
 BINDIR ?= /usr/local/bin
@@ -11,15 +15,16 @@ SRC_DIR := ../src
 
 SCRIPT_SRC := $(SRC_DIR)/$(SCRIPT_NAME)
 SERVICE_SRC := $(SRC_DIR)/$(SERVICE_NAME)
-ENV_SRC := $(SRC_DIR)/proton-amule-port-sync.env.example
+ENV_SRC := $(SRC_DIR)/proton-p2p-port-sync.env.example
 
 SCRIPT_DEST := $(DESTDIR)$(BINDIR)/$(SCRIPT_NAME)
 SERVICE_DEST := $(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(SERVICE_NAME)
 ENV_DEST := $(DESTDIR)$(ENV_DIR)/$(ENV_NAME)
 
-.PHONY: install uninstall reload enable disable start stop restart
+.PHONY: install uninstall uninstall-legacy reload enable disable start stop restart
 
 install:
+	apt-get install -y jq
 	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(SYSTEMD_UNIT_DIR)" "$(DESTDIR)$(ENV_DIR)"
 	install -m 0755 "$(SCRIPT_SRC)" "$(SCRIPT_DEST)"
 	install -m 0644 "$(SERVICE_SRC)" "$(SERVICE_DEST)"
@@ -29,6 +34,13 @@ uninstall:
 	rm -f "$(SCRIPT_DEST)"
 	rm -f "$(SERVICE_DEST)"
 	rm -f "$(ENV_DEST)"
+
+uninstall-legacy:
+	-systemctl disable --now proton-amule-port-sync.service 2>/dev/null
+	rm -f "$(DESTDIR)$(BINDIR)/$(LEGACY_SCRIPT_NAME)"
+	rm -f "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(LEGACY_SERVICE_NAME)"
+	rm -f "$(DESTDIR)$(ENV_DIR)/$(LEGACY_ENV_NAME)"
+	systemctl daemon-reload
 
 reload:
 	systemctl daemon-reload
