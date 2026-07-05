@@ -27,7 +27,7 @@ ENV_DEST := $(DESTDIR)$(ENV_DIR)/$(ENV_NAME)
 .PHONY: install uninstall uninstall-legacy reload enable disable start stop restart
 
 install:
-	apt-get install -y jq
+	command -v jq >/dev/null 2>&1 || apt-get install -y jq
 	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(SYSTEMD_UNIT_DIR)" "$(DESTDIR)$(ENV_DIR)"
 	install -m 0755 "$(SCRIPT_SRC)" "$(SCRIPT_DEST)"
 	install -m 0644 "$(SERVICE_SRC)" "$(SERVICE_DEST)"
