@@ -374,22 +374,19 @@ sync_transmission_port_if_needed() {
     current_port="$(read_transmission_port)"
 
     if [ "$current_port" = "$new_port" ]; then
-        if is_transmission_running; then
-            log "Transmission already configured with peer-port=$new_port"
-            return 1
-        fi
-        log "peer-port already set to $new_port but transmission-daemon is not running — starting it"
-        start_transmission
-        return $?
+        log "Transmission already configured with peer-port=$new_port"
+        return 1
     fi
 
     log "Transmission config needs update: peer-port=${current_port:-<unset>} -> $new_port"
 
-    stop_transmission || return 1
-    update_transmission_port "$new_port" || return 1
-    start_transmission || return 1
-
-    return 0
+    if is_transmission_running; then
+        stop_transmission || return 1
+        update_transmission_port "$new_port" || return 1
+        start_transmission || return 1
+    else
+        update_transmission_port "$new_port"
+    fi
 }
 
 sync_amule_port_if_needed() {
@@ -401,22 +398,19 @@ $(read_emule_ports)
 EOF
 
     if [ "$current_port" = "$new_port" ] && [ "$current_udp" = "$new_port" ]; then
-        if is_amule_running; then
-            log "aMule already configured with Port=$new_port UDPPort=$new_port"
-            return 1
-        fi
-        log "Port already set to $new_port but amuled is not running — starting it"
-        start_amule
-        return $?
+        log "aMule already configured with Port=$new_port UDPPort=$new_port"
+        return 1
     fi
 
     log "aMule config needs update: Port=${current_port:-<unset>} UDPPort=${current_udp:-<unset>} -> $new_port"
 
-    stop_amule || return 1
-    update_emule_ports "$new_port" || return 1
-    start_amule || return 1
-
-    return 0
+    if is_amule_running; then
+        stop_amule || return 1
+        update_emule_ports "$new_port" || return 1
+        start_amule || return 1
+    else
+        update_emule_ports "$new_port"
+    fi
 }
 
 main() {
