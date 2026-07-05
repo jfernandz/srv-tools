@@ -1,12 +1,12 @@
 [Unit]
-Description=Keep ProtonVPN forwarded port synced into aMule config
+Description=Keep ProtonVPN forwarded ports synced into aMule and Transmission configs
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=-/etc/default/proton-amule-port-sync.env
-ExecStart=/usr/local/bin/proton-amule-port-sync.sh
+EnvironmentFile=-/etc/default/proton-p2p-port-sync.env
+ExecStart=/usr/local/bin/proton-p2p-port-sync.sh
 Restart=always
 RestartSec=5
 
@@ -15,7 +15,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=false
-ReadWritePaths=/run /home/pi/.aMule
+ReadWritePaths=/run /home/pi/.aMule /etc/transmission-daemon
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

@@ -13,13 +13,21 @@ SLEEP_SECS="${SLEEP_SECS:-45}"
 AMULE_USER="${AMULE_USER:-pi}"
 AMULE_CONF="${AMULE_CONF:-/home/pi/.aMule/amule.conf}"
 AMULE_SERVICE="${AMULE_SERVICE:-amule-daemon.service}"
+AMULE_INTERNAL_PORT="${AMULE_INTERNAL_PORT:-1}"
+
+# Transmission settings
+TRANSMISSION_USER="${TRANSMISSION_USER:-pi}"
+TRANSMISSION_CONF="${TRANSMISSION_CONF:-/etc/transmission-daemon/settings.json}"
+TRANSMISSION_SERVICE="${TRANSMISSION_SERVICE:-transmission-daemon.service}"
+TRANSMISSION_INTERNAL_PORT="${TRANSMISSION_INTERNAL_PORT:-2}"
 
 # Optional VPN interface check, for example tun0 or wg0
 VPN_IFACE="${VPN_IFACE:-}"
 
 # Runtime state
-STATE_DIR="${STATE_DIR:-/run/proton-amule-port-sync}"
-PORT_FILE="${PORT_FILE:-$STATE_DIR/current_port}"
+STATE_DIR="${STATE_DIR:-/run/proton-p2p-port-sync}"
+AMULE_PORT_FILE="${AMULE_PORT_FILE:-$STATE_DIR/amule_port}"
+TRANSMISSION_PORT_FILE="${TRANSMISSION_PORT_FILE:-$STATE_DIR/transmission_port}"
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
@@ -38,6 +46,7 @@ check_prereqs() {
     require_cmd sed
     require_cmd grep
     require_cmd ip
+    require_cmd jq
     require_cmd systemctl
     require_cmd pgrep
     require_cmd pkill
@@ -50,6 +59,11 @@ check_prereqs() {
 
     if [ ! -f "$AMULE_CONF" ]; then
         log "aMule config not found: $AMULE_CONF"
+        exit 1
+    fi
+
+    if [ ! -f "$TRANSMISSION_CONF" ]; then
+        log "Transmission config not found: $TRANSMISSION_CONF"
         exit 1
     fi
 }
@@ -82,15 +96,16 @@ extract_mapped_port() {
 }
 
 request_forwarded_port() {
+    local internal_port="$1"
     local udp_out tcp_out udp_port tcp_port
 
-    udp_out="$(natpmpc -a 1 0 udp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
+    udp_out="$(natpmpc -a "$internal_port" 0 udp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
         printf '%s\n' "$udp_out" >&2
         return 1
     }
     printf '%s\n' "$udp_out" >&2
 
-    tcp_out="$(natpmpc -a 1 0 tcp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
+    tcp_out="$(natpmpc -a "$internal_port" 0 tcp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
         printf '%s\n' "$tcp_out" >&2
         return 1
     }
@@ -289,6 +304,94 @@ start_amule() {
     return 1
 }
 
+read_transmission_port() {
+    jq -r '."peer-port" // empty' "$TRANSMISSION_CONF" 2>/dev/null
+}
+
+update_transmission_port() {
+    local new_port="$1"
+    local tmp owner group mode
+
+    tmp="$(mktemp "${TRANSMISSION_CONF}.tmp.XXXXXX")" || return 1
+
+    owner="$(stat -c '%u' "$TRANSMISSION_CONF")" || { rm -f "$tmp"; return 1; }
+    group="$(stat -c '%g' "$TRANSMISSION_CONF")" || { rm -f "$tmp"; return 1; }
+    mode="$(stat -c '%a' "$TRANSMISSION_CONF")" || { rm -f "$tmp"; return 1; }
+
+    jq --argjson port "$new_port" \
+        '."peer-port" = $port | ."peer-port-random-on-start" = false' \
+        "$TRANSMISSION_CONF" > "$tmp" || { rm -f "$tmp"; return 1; }
+
+    chown "$owner:$group" "$tmp" || { rm -f "$tmp"; return 1; }
+    chmod "$mode" "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$TRANSMISSION_CONF"
+}
+
+is_transmission_running() {
+    systemctl is-active --quiet "$TRANSMISSION_SERVICE"
+}
+
+stop_transmission() {
+    log "Stopping $TRANSMISSION_SERVICE"
+    systemctl stop "$TRANSMISSION_SERVICE" || return 1
+
+    local i
+    for i in $(seq 1 30); do
+        if ! is_transmission_running; then
+            break
+        fi
+        sleep 1
+    done
+
+    if is_transmission_running; then
+        log "transmission-daemon is still running after stop timeout"
+        return 1
+    fi
+    return 0
+}
+
+start_transmission() {
+    log "Starting $TRANSMISSION_SERVICE"
+    systemctl start "$TRANSMISSION_SERVICE" || return 1
+
+    local i
+    for i in $(seq 1 15); do
+        if is_transmission_running; then
+            log "transmission-daemon is running"
+            return 0
+        fi
+        sleep 1
+    done
+
+    log "transmission-daemon did not come up after start"
+    return 1
+}
+
+sync_transmission_port_if_needed() {
+    local new_port="$1"
+    local current_port
+
+    current_port="$(read_transmission_port)"
+
+    if [ "$current_port" = "$new_port" ]; then
+        if is_transmission_running; then
+            log "Transmission already configured with peer-port=$new_port"
+            return 1
+        fi
+        log "peer-port already set to $new_port but transmission-daemon is not running — starting it"
+        start_transmission
+        return $?
+    fi
+
+    log "Transmission config needs update: peer-port=${current_port:-<unset>} -> $new_port"
+
+    stop_transmission || return 1
+    update_transmission_port "$new_port" || return 1
+    start_transmission || return 1
+
+    return 0
+}
+
 sync_amule_port_if_needed() {
     local new_port="$1"
     local current_port current_udp
@@ -321,7 +424,7 @@ main() {
     chmod 0755 "$STATE_DIR"
 
     check_prereqs
-    log "Starting Proton -> aMule port sync loop"
+    log "Starting Proton -> p2p port sync loop"
     log "Gateway=$GATEWAY Lifetime=$LIFETIME Sleep=$SLEEP_SECS"
 
     while true; do
@@ -331,18 +434,27 @@ main() {
             continue
         fi
 
-        new_port="$(request_forwarded_port)"
-        rc=$?
-        if [ $rc -ne 0 ] || [ -z "$new_port" ]; then
-            log "Port request failed, retrying in $SLEEP_SECS seconds"
+        amule_port="$(request_forwarded_port "$AMULE_INTERNAL_PORT")"
+        if [ $? -ne 0 ] || [ -z "$amule_port" ]; then
+            log "aMule port request failed, retrying in $SLEEP_SECS seconds"
             sleep "$SLEEP_SECS"
             continue
         fi
 
-        printf '%s\n' "$new_port" > "$PORT_FILE"
-        chmod 0644 "$PORT_FILE"
+        transmission_port="$(request_forwarded_port "$TRANSMISSION_INTERNAL_PORT")"
+        if [ $? -ne 0 ] || [ -z "$transmission_port" ]; then
+            log "Transmission port request failed, retrying in $SLEEP_SECS seconds"
+            sleep "$SLEEP_SECS"
+            continue
+        fi
 
-        sync_amule_port_if_needed "$new_port" || true
+        printf '%s\n' "$amule_port" > "$AMULE_PORT_FILE"
+        chmod 0644 "$AMULE_PORT_FILE"
+        printf '%s\n' "$transmission_port" > "$TRANSMISSION_PORT_FILE"
+        chmod 0644 "$TRANSMISSION_PORT_FILE"
+
+        sync_amule_port_if_needed "$amule_port" || true
+        sync_transmission_port_if_needed "$transmission_port" || true
 
         sleep "$SLEEP_SECS"
     done
