@@ -11,6 +11,9 @@ BINDIR ?= /usr/local/bin
 SYSTEMD_UNIT_DIR ?= /etc/systemd/system
 ENV_DIR ?= /etc/default
 
+AMULE_OVERRIDE_DIR := $(DESTDIR)$(SYSTEMD_UNIT_DIR)/amule-daemon.service.d
+TRANSMISSION_OVERRIDE_DIR := $(DESTDIR)$(SYSTEMD_UNIT_DIR)/transmission-daemon.service.d
+
 SRC_DIR := ../src
 
 SCRIPT_SRC := $(SRC_DIR)/$(SCRIPT_NAME)
@@ -29,17 +32,31 @@ install:
 	install -m 0755 "$(SCRIPT_SRC)" "$(SCRIPT_DEST)"
 	install -m 0644 "$(SERVICE_SRC)" "$(SERVICE_DEST)"
 	install -m 0644 "$(ENV_SRC)" "$(ENV_DEST)"
+	install -d "$(AMULE_OVERRIDE_DIR)" "$(TRANSMISSION_OVERRIDE_DIR)"
+	printf '[Unit]\nAfter=$(SERVICE_NAME)\nWants=$(SERVICE_NAME)\n' \
+		> "$(AMULE_OVERRIDE_DIR)/override.conf"
+	printf '[Unit]\nAfter=$(SERVICE_NAME)\nWants=$(SERVICE_NAME)\n' \
+		> "$(TRANSMISSION_OVERRIDE_DIR)/override.conf"
 
 uninstall:
 	rm -f "$(SCRIPT_DEST)"
 	rm -f "$(SERVICE_DEST)"
 	rm -f "$(ENV_DEST)"
+	rm -f "$(AMULE_OVERRIDE_DIR)/override.conf"
+	-rmdir "$(AMULE_OVERRIDE_DIR)" 2>/dev/null
+	rm -f "$(TRANSMISSION_OVERRIDE_DIR)/override.conf"
+	-rmdir "$(TRANSMISSION_OVERRIDE_DIR)" 2>/dev/null
 
+# Run uninstall-legacy before install when migrating from amule-tools.
+# It removes the old amule-daemon override so install can recreate it
+# pointing to the new service name.
 uninstall-legacy:
 	-systemctl disable --now proton-amule-port-sync.service 2>/dev/null
 	rm -f "$(DESTDIR)$(BINDIR)/$(LEGACY_SCRIPT_NAME)"
 	rm -f "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(LEGACY_SERVICE_NAME)"
 	rm -f "$(DESTDIR)$(ENV_DIR)/$(LEGACY_ENV_NAME)"
+	rm -f "$(AMULE_OVERRIDE_DIR)/override.conf"
+	-rmdir "$(AMULE_OVERRIDE_DIR)" 2>/dev/null
 	systemctl daemon-reload
 
 reload:
