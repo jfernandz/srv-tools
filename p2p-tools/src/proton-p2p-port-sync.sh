@@ -17,7 +17,8 @@ AMULE_INTERNAL_PORT="${AMULE_INTERNAL_PORT:-1}"
 
 # Transmission settings
 TRANSMISSION_USER="${TRANSMISSION_USER:-pi}"
-TRANSMISSION_CONF="${TRANSMISSION_CONF:-/etc/transmission-daemon/settings.json}"
+_transmission_home="$(getent passwd "$TRANSMISSION_USER" | cut -d: -f6)"
+TRANSMISSION_CONF="${TRANSMISSION_CONF:-${_transmission_home}/.config/transmission-daemon/settings.json}"
 TRANSMISSION_SERVICE="${TRANSMISSION_SERVICE:-transmission-daemon.service}"
 TRANSMISSION_INTERNAL_PORT="${TRANSMISSION_INTERNAL_PORT:-2}"
 

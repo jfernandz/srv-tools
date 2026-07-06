@@ -10,6 +10,7 @@ DESTDIR ?=
 BINDIR ?= /usr/local/bin
 SYSTEMD_UNIT_DIR ?= /etc/systemd/system
 ENV_DIR ?= /etc/default
+TRANSMISSION_USER ?= pi
 
 AMULE_OVERRIDE_DIR := $(DESTDIR)$(SYSTEMD_UNIT_DIR)/amule-daemon.service.d
 TRANSMISSION_OVERRIDE_DIR := $(DESTDIR)$(SYSTEMD_UNIT_DIR)/transmission-daemon.service.d
@@ -35,7 +36,7 @@ install:
 	install -d "$(AMULE_OVERRIDE_DIR)" "$(TRANSMISSION_OVERRIDE_DIR)"
 	printf '[Unit]\nAfter=$(SERVICE_NAME)\nWants=$(SERVICE_NAME)\n' \
 		> "$(AMULE_OVERRIDE_DIR)/override.conf"
-	printf '[Unit]\nAfter=$(SERVICE_NAME)\nWants=$(SERVICE_NAME)\n' \
+	printf '[Unit]\nAfter=$(SERVICE_NAME)\nWants=$(SERVICE_NAME)\n\n[Service]\nUser=$(TRANSMISSION_USER)\nGroup=$(TRANSMISSION_USER)\n' \
 		> "$(TRANSMISSION_OVERRIDE_DIR)/override.conf"
 
 uninstall:
