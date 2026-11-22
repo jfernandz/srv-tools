@@ -1,0 +1,26 @@
+= Raspberry Pi temperature monitor
+
+`rpi-temp-monitor` runs every 5 minutes (systemd timer) and:
+
+* logs one line with the CPU temperature and `vcgencmd get_throttled` to the journal, so after a hang `journalctl -u rpi-temp-monitor -b -1` shows how hot the Pi was right before;
+* notifies via Telegram once when the temperature reaches `TEMP_WARN` (default 78 °C) and again when it drops below `TEMP_CLEAR` (default 72 °C);
+* notifies when throttling, frequency capping, the soft temperature limit or under-voltage starts or stops (bits 0-3 of `get_throttled`).
+
+Alert state lives in `/run/rpi-temp-monitor`, so it resets on reboot.
+
+== Files
+
+`src/rpi-temp-monitor.sh`:: The check itself.
+`src/rpi-temp-monitor.service`:: Oneshot unit running the check.
+`src/rpi-temp-monitor.timer`:: Runs the unit 2 min after boot and every 5 min.
+`src/rpi-temp-monitor.env.example`:: Thresholds and Telegram bot settings, installed as `/etc/default/rpi-temp-monitor.env` (mode 0600, never overwritten).
+
+== Install
+
+[source,bash]
+----
+cd health-tools/pkg
+sudo make install enable
+sudoedit /etc/default/rpi-temp-monitor.env   # TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
+sudo make run                                # one check now
+----

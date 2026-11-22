@@ -2,7 +2,7 @@
 
 ## What this project is
 
-A collection of systemd-based service tools for a Raspberry Pi home server. Packages live under their own subdirectory and are installable via Makefile. Current tools: `p2p-tools`, `backup-tools`, `mc-srv-tools`, `sec-tools`.
+A collection of systemd-based service tools for a Raspberry Pi home server. Packages live under their own subdirectory and are installable via Makefile. Current tools: `p2p-tools`, `backup-tools`, `mc-srv-tools`, `sec-tools`, `health-tools` (Pi temperature/throttling monitor with Telegram alerts).
 
 ## p2p-tools — current state
 

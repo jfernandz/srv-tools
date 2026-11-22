@@ -1,0 +1,26 @@
+[Unit]
+Description=Log Raspberry Pi temperature/throttling and notify via Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/rpi-temp-monitor.env
+ExecStart=/usr/local/bin/rpi-temp-monitor.sh
+# Alert state must survive between runs (oneshot would otherwise drop it).
+RuntimeDirectory=rpi-temp-monitor
+RuntimeDirectoryPreserve=yes
+
+# Hardening (no PrivateDevices: vcgencmd needs /dev/vcio)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
