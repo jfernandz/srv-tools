@@ -1,0 +1,51 @@
+= srv-tools
+
+Small systemd-based tools for a home server: a Raspberry Pi running Raspberry Pi OS (Debian), plus Arch Linux machines. Each tool lives in its own directory, has its own README and is versioned independently.
+
+== Tools
+
+[cols="1,3,1"]
+|===
+|Tool |What it does |Packaging
+
+|link:backup-tools/README.adoc[backup-tools]
+|Config-driven backups: generates `backup@` systemd timers from a YAML/JSON config, runs them, and fetches backups from a remote host over SSH.
+|AUR
+
+|link:mc-srv-tools/README.adoc[mc-srv-tools]
+|Runs Minecraft server instances as `mc@<instance>.service`, each in its own tmux session.
+|AUR
+
+|link:p2p-tools/README.adoc[p2p-tools]
+|Keeps the ProtonVPN NAT-PMP forwarded ports synced into aMule and Transmission.
+|Makefile
+
+|link:health-tools/README.adoc[health-tools]
+|Logs the Pi's temperature and throttling state every 5 minutes and sends Telegram alerts.
+|Makefile
+
+|`sec-tools`
+|`locate-attackers.sh`: summarizes the IPs sshguard has blocked, from the journal (`--since` supported).
+|Plain script
+|===
+
+== Installing
+
+Makefile tools (on the Pi)::
++
+[source,bash]
+----
+cd <tool>/pkg
+sudo make install enable
+----
++
+Scripts go to `/usr/local/bin`, units to `/etc/systemd/system` and settings to `/etc/default/<name>.env`. See each tool's README for its settings and extra targets.
+
+AUR tools (on Arch)::
+Build the package from `<tool>/aur/PKGBUILD` (e.g. `makepkg -si` in that directory). It downloads the sources of the matching release tag from GitHub.
+
+== Versioning
+
+Each tool is released on its own, with a tag `<tool>-v<version>` (for example `backup-tools-v0.4.0`). The AUR packages build from these tags, so releasing one means bumping `pkgver` in its `PKGBUILD`, committing and pushing the tag.
+
+Commit messages use the form `<tool>: <short description>`.
