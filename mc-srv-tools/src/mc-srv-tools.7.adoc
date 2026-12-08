@@ -92,6 +92,35 @@ One Minecraft console command per line; blank lines and `#` comments are ignored
 `MC_STOP_TIMEOUT`::
 Seconds to wait for graceful stop before failing stop operation.
 
+== SHARING WITH A GROUP
+
+The `mc` user's home, `/var/lib/mc`, is `2770 mc:mc`: the `mc` group can manage everything in it
+and the setgid bit makes new files belong to that group. `mc@.service` runs with `UMask=0007`, so
+whatever the server creates stays group-writable too. To let a user manage the instances:
+
+----
+sudo usermod -aG mc <user>        # log in again afterwards
+----
+
+Server directories moved in from elsewhere need their ownership and modes fixed once, plus a
+default ACL so files created by group members are group-writable whatever their umask:
+
+----
+sudo chown -R mc:mc /var/lib/mc
+sudo chmod -R u+rwX,g+rwX,o-rwx /var/lib/mc
+sudo find /var/lib/mc -type d -exec chmod g+s {} + -exec setfacl -d -m u::rwx,g::rwx,o::- {} +
+----
+
+`mcctl console` and `send` go through `sudo -u mc`, because the tmux session belongs to `mc`.
+To let the group do that without a password, add a sudoers rule (`sudo visudo -f /etc/sudoers.d/mc`):
+
+----
+%mc ALL=(mc) NOPASSWD: /usr/bin/tmux
+----
+
+This lets group members run anything as `mc` through tmux, which they can already do by writing
+the server's files (mods, scripts), so it grants nothing new.
+
 == EXAMPLES
 
 Create, start and inspect an instance named `fabric_kmz`:

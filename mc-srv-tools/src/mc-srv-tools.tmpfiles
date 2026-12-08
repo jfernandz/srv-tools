@@ -1,2 +1,4 @@
-# Home of the mc user; a natural place for instance directories
-d /var/lib/mc 0750 mc mc -
+# Home of the mc user; a natural place for instance directories.
+# setgid so everything created inside belongs to the mc group, whose
+# members may manage the instances; no access for others.
+d /var/lib/mc 2770 mc mc -

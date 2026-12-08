@@ -161,7 +161,11 @@ cmd_log() {
   [[ "${2-}" == -f ]] && follow=(-f)
   local log
   log="$(env_get "$inst" MC_SERVER_DIR)/logs/latest.log"
-  as_user "$(run_user "$inst")" tail -n 50 "${follow[@]}" -- "$log"
+  if [[ -r "$log" ]]; then
+    tail -n 50 "${follow[@]}" -- "$log"   # e.g. a member of the mc group
+  else
+    as_user "$(run_user "$inst")" tail -n 50 "${follow[@]}" -- "$log"
+  fi
 }
 
 cmd_systemctl() {

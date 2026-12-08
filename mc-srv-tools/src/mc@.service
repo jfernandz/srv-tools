@@ -12,6 +12,9 @@ RemainAfterExit=yes
 #   Group=<group>
 User=mc
 Group=mc
+# Files the server creates (worlds, logs, configs) stay writable by the
+# mc group, so its members can manage the instances (see mc-srv-tools(7))
+UMask=0007
 EnvironmentFile=-/etc/default/mc/common.env
 EnvironmentFile=-/etc/default/mc/%i.env
 ExecStart=/usr/bin/mc-tmux-start.sh %i
