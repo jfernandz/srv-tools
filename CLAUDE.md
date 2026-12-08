@@ -2,7 +2,7 @@
 
 Collection of small systemd-based tools for a home server (a Raspberry Pi 4 running Raspberry Pi OS / Debian 13, plus Arch Linux machines). Each tool lives in its own top-level directory and is packaged and versioned independently.
 
-Per-tool background and open questions (mainly p2p-tools): @.claude/project-context.md
+Per-tool background and open questions (p2p-tools, sec-tools): @.claude/project-context.md
 
 ## Layout
 
@@ -22,21 +22,21 @@ Every tool follows the same shape:
 | `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`) | AUR |
 | `p2p-tools` | Syncs ProtonVPN NAT-PMP forwarded ports into aMule / Transmission | Makefile (Pi) |
 | `health-tools` | Pi temperature / throttling log + Telegram alerts (timer, every 5 min) | Makefile (Pi) |
-| `sec-tools` | `locate-attackers.sh`: summarizes sshguard attacks from the journal | none (plain script) |
+| `sec-tools` | `locate-attackers.py`: per-IP report of sshguard attackers (offline geolocation, optional AbuseIPDB check) | none (plain script) |
 
 ## Conventions
 
 - **Commits**: `<tool>: <short description>` (e.g. `health-tools: add ...`). One tool per commit where possible.
 - **Tags**: every release of a tool gets a lightweight tag `<tool>-v<semver>` on the release commit (e.g. `backup-tools-v0.4.0`). A new tool starts at `v0.1.0`. AUR packages download `archive/refs/tags/<tool>-v<pkgver>.tar.gz`, so for those a release is: bump `pkgver` in `aur/PKGBUILD` (and `.SRCINFO`), commit, tag, push the tag. The old repo-wide tags `v0.1.0` / `v0.1.1` predate this scheme; don't add new ones like them.
 - **Install locations** (Makefile tools): scripts in `/usr/local/bin`, units in `/etc/systemd/system`, env files in `/etc/default/<name>.env`. Makefiles provide `install`, `uninstall`, `reload`, `enable`, `disable` (+ tool-specific targets), and are run from `<tool>/pkg` with `sudo make ...`.
-- **Env files with secrets** (e.g. Telegram tokens): install as `0600` and never overwrite an existing one on reinstall (`test -e "$dest" || install ...`). Never commit real values; only `*.env.example`.
-- **Scripts**: bash with `set -u` and `set -o pipefail` (or `set -euo pipefail`); clean up temp files on failure paths. Keep tokens out of command lines (e.g. pass curl the URL via `-K -` on stdin) so they don't show in `ps`.
+- **Env files with secrets** (e.g. Telegram tokens): install as `0600` and never overwrite an existing one on reinstall (`test -e "$dest" || install ...`). Never commit real values; only `*.env.example`. Tools run by hand as a user read their keys from an env var or a `0600` file under `~/.config/srv-tools/` (e.g. `abuseipdb.key`). The repo is public on GitHub.
+- **Scripts**: bash with `set -u` and `set -o pipefail` (or `set -euo pipefail`); clean up temp files on failure paths. Keep tokens out of command lines (e.g. pass curl the URL via `-K -` on stdin) so they don't show in `ps`. Python is fine when bash gets awkward (parsing, HTTP/JSON APIs): standard library plus distro-packaged modules only (`python-*` on Arch, `python3-*` on Debian), no pip.
 - **systemd units**: harden with `NoNewPrivileges`, `ProtectSystem=strict` + explicit `ReadWritePaths=`, `ProtectKernel*`, `RestrictSUIDSGID`, etc. Only relax what the tool needs and say why in a comment (e.g. no `PrivateDevices` when `vcgencmd` needs `/dev/vcio`). Oneshot units that keep state between runs use `RuntimeDirectory=` + `RuntimeDirectoryPreserve=yes`.
 - **Docs**: README and man pages in AsciiDoc; code, comments and docs in English.
 
 ## Environment notes
 
-- The repo's working copy lives on the Pi (`~pi/Projects/srv-tools`, host `rpi-home`). The Pi has **no GitHub credentials**: commit and tag there, then push from another machine (or ask the user to push).
+- There are working copies on the Pi (`~pi/Projects/srv-tools`, host `rpi-home`) and on the user's Arch machines (`~/Projects/srv-tools`), and they drift: fetch first (on the Arch machine the remote is called `github`, not `origin`) and rebase before starting work. The Pi has **no GitHub credentials**: commit and tag there, then push from another machine (or ask the user to push).
 - The Pi's default route goes through a ProtonVPN WireGuard tunnel (NetworkManager); some outbound traffic is deliberately routed around it with fwmark rules (see other projects such as pc-picker). Keep this in mind for anything that talks to external services.
 - Telegram notifications reuse the user's existing bot (same token/chat as pc-picker, `/opt/pc-picker/.env`).
 - The system journal is persistent (`/etc/systemd/journald.conf.d/`), so `journalctl -b -1` covers the previous boot; Raspberry Pi OS defaults to volatile.

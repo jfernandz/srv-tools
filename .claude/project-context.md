@@ -10,7 +10,7 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 `proton-p2p-port-sync.sh` is a daemon that:
 1. Runs a loop every 45 seconds
 2. Requests two NAT-PMP port mappings from ProtonVPN's gateway (`10.2.0.1`) via `natpmpc`
-3. Syncs each port into the respective app's config and restarts the app if the port changed or the app is down
+3. Syncs each port into the respective app's config when it changed. A running app is stopped, updated and started again; a stopped app only gets its config updated (systemd manages the app's lifecycle, the script is not a watchdog)
 
 ### Key facts
 - ProtonVPN supports **up to 5 forwarded ports per VPN session**. Different external ports are obtained by using different internal port indices in `natpmpc -a <internal_port> 0 <proto> <lifetime> -g <gateway>`.
@@ -36,7 +36,7 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 | `AMULE_SERVICE` | `amule-daemon.service` |
 | `AMULE_INTERNAL_PORT` | `1` |
 | `TRANSMISSION_USER` | `pi` |
-| `TRANSMISSION_CONF` | `/etc/transmission-daemon/settings.json` |
+| `TRANSMISSION_CONF` | `<home of TRANSMISSION_USER>/.config/transmission-daemon/settings.json` |
 | `TRANSMISSION_SERVICE` | `transmission-daemon.service` |
 | `TRANSMISSION_INTERNAL_PORT` | `2` |
 | `VPN_IFACE` | *(empty — no interface check)* |
@@ -46,13 +46,27 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 - `/run/proton-p2p-port-sync/amule_port` — last known aMule port
 - `/run/proton-p2p-port-sync/transmission_port` — last known Transmission port
 
-## What's next / open questions
-- Transmission support is implemented but **not yet tested** — `transmission-daemon` may not be installed yet. Verify `jq` is installed (`apt install jq`) and that `/etc/transmission-daemon/settings.json` exists before enabling.
-- The `p2p-tools` package may be renamed `p2p-tools` to reflect dual-service scope — not done yet, pending decision.
-- The `Makefile` under `p2p-tools/pkg/` and the `README.adoc` have not been updated to reflect the Transmission additions — needs updating before packaging.
-- No AUR package exists for `p2p-tools` yet (unlike `backup-tools` which has one at `backup-tools/aur/`).
+### Installation
+`p2p-tools/pkg/Makefile` installs `jq` if missing and writes systemd drop-in overrides for `amule-daemon.service` and `transmission-daemon.service` (`User=`/`Group=` from `TRANSMISSION_USER`, ordered after the sync service). `uninstall-legacy` removes the old `amule-tools` install.
 
-## Conventions
-- Commit message format: `<tool-name>: <short description>` (e.g. `p2p-tools: fix amuled not restarting`)
-- Service hardening via systemd security directives (`ProtectSystem=strict`, `ReadWritePaths=`, etc.)
-- Scripts use `set -u` + `set -o pipefail`; temp files always cleaned up on failure paths
+### Open questions
+- `README.adoc` does not mention Transmission yet.
+- No AUR package exists for `p2p-tools` yet (unlike `backup-tools` and `mc-srv-tools`, which have one under `aur/`).
+
+## sec-tools — current state
+
+### Purpose
+`sec-tools/locate-attackers.py` reads the `sshguard.service` journal (`journalctl -o json`, parsed once) and prints, per attacking IP: country, city, region, ASN, attack timestamps, blocks/unblocks and whether it is blocked now, then a "Top countries" summary. `--since` is passed through to `journalctl`.
+
+Reports are saved by hand next to the script as `attachs_<date>_<time>.txt` (`*.txt` is git-ignored).
+
+### Geolocation
+- Offline, against the DB-IP Lite city + ASN databases (CC BY 4.0, monthly), via the `maxminddb` Python module (Arch `python-maxminddb`, Debian `python3-maxminddb`). The Arch `libmaxminddb` package has no `mmdblookup` binary, hence Python.
+- Databases live in `${GEOIP_DB_DIR:-${XDG_DATA_HOME:-~/.local/share}/dbip}` (~130 MB), re-downloaded when older than 30 days; if the download fails an existing copy is kept.
+- db-ip.com answers 403 to the default `Python-urllib` User-Agent, so the script sends its own.
+- Web APIs (ipinfo.io) were dropped: ~1,500 unique IPs exceed the free rate limits.
+
+### Planned: AbuseIPDB
+- Phase 2: `--check` — enrich each IP with AbuseIPDB's abuse confidence score and report count.
+- Phase 3: report our attackers (categories 18 Brute-Force + 22 SSH), dry-run by default, local state so the same IP is not re-reported (AbuseIPDB rejects repeats within 15 min), possibly from a systemd timer.
+- The API key is read from `ABUSEIPDB_API_KEY` or `~/.config/srv-tools/abuseipdb.key` (mode 600). Never put it in the repo or in the chat.

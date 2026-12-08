@@ -1,1 +1,2 @@
 *.txt
+.claude/settings.local.json
