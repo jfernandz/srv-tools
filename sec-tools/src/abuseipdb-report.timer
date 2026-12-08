@@ -1,0 +1,11 @@
+[Unit]
+Description=Report the attackers seen by sshguard to AbuseIPDB once a day
+
+[Timer]
+# AbuseIPDB's daily quotas reset at 00:00 UTC
+OnCalendar=*-*-* 02:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

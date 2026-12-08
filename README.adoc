@@ -24,9 +24,9 @@ Small systemd-based tools for a home server: a Raspberry Pi running Raspberry Pi
 |Logs the Pi's temperature and throttling state every 5 minutes and sends Telegram alerts.
 |Makefile, PKGBUILD
 
-|`sec-tools`
-|`locate-attackers.py`: per-IP report of the attackers sshguard has seen, with offline geolocation (DB-IP Lite) and an optional AbuseIPDB check (`--check`, `--since` supported).
-|Plain script
+|link:sec-tools/README.adoc[sec-tools]
+|`locate-attackers.py`: per-IP report of the attackers sshguard has seen, with offline geolocation (DB-IP Lite) and an optional AbuseIPDB check; reports them to AbuseIPDB once a day (timer).
+|Makefile, PKGBUILD
 |===
 
 == Installing

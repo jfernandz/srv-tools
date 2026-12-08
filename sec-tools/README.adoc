@@ -1,0 +1,74 @@
+= sec-tools: who attacks this host, and reporting them
+
+`locate-attackers.py` reads the `sshguard.service` journal and works in three ways:
+
+report (default):: Per attacking IP: country, city, region and ASN (offline, DB-IP Lite), attack timestamps, blocks and unblocks, and whether it is blocked now; then the top countries.
+`--check`:: Also looks every IP up in https://www.abuseipdb.com[AbuseIPDB]: abuse confidence score, reports, and whether it is a research scanner AbuseIPDB whitelists (Palo Alto, Infrawatch, Censys, ...). The report then lists the scanners too.
+`--report`:: Reports the attacks of the last days that were not reported yet to AbuseIPDB (categories Brute-Force and SSH). A dry run unless `--send` or `ABUSEIPDB_SEND=yes`. `abuseipdb-report.timer` runs it once a day.
+
+== Install
+
+On Arch, `makepkg -si` in `aur/`. Anywhere else, from `pkg/`:
+
+[source,bash]
+----
+sudo make install setup
+----
+
+`install` copies the script and the units (`/usr/local/bin`, `/etc/systemd/system`; `/usr/bin` and `/usr/lib/systemd/system` in the package). `setup` installs `python3-maxminddb` with `apt-get` if it is missing and creates `/etc/default/abuseipdb-report.env` (mode 0600, never overwritten); on Arch run `sudo make -C pkg setup` from the checkout. Nothing is reported until you say so (see <<daily-reports>>).
+
+Requirements: Python 3 and `journalctl`; the `maxminddb` module (Arch `python-maxminddb`, Debian `python3-maxminddb`) for the geolocated report.
+
+== Usage
+
+[source,bash]
+----
+locate-attackers.py                       # whole journal
+locate-attackers.py --since -7d           # any value journalctl --since accepts
+locate-attackers.py --check > report.txt
+locate-attackers.py --report              # dry run: what would be reported
+locate-attackers.py --report --send       # report them
+----
+
+Reading the system journal needs root or the `systemd-journal` (or `adm`) group.
+
+Geolocation:: Offline, against the https://db-ip.com/db/lite.php[DB-IP Lite] city and ASN databases (CC BY 4.0, monthly), kept in `$GEOIP_DB_DIR` (default `~/.local/share/dbip`, ~130 MB) and downloaded again when older than 30 days.
+
+AbuseIPDB key:: From `$ABUSEIPDB_API_KEY`, or by hand from `~/.config/srv-tools/abuseipdb.key` (mode 0600). Never commit it.
+
+Check cache:: `--check` answers are cached in `~/.cache/srv-tools/abuseipdb-check.json` (`$CACHE_DIRECTORY` under systemd): 7 days, 30 for whitelisted scanners. Uncached IPs are checked most recent attacker first; when the daily quota runs out the rest stay unchecked until a later run.
+
+== Reporting
+
+`--report` looks at the attacks of the last `--days` days (default 7, or `ABUSEIPDB_REPORT_DAYS`) and, per IP, at the attacks newer than the last one already reported. It skips:
+
+* private and other non-global addresses: AbuseIPDB accepts reports for them, so the script has to filter them;
+* research scanners AbuseIPDB whitelists (checked first, from the cache when possible);
+* IPs not checked yet because the check quota ran out: they go in the next run.
+
+Each report carries categories 18 (Brute-Force) and 22 (SSH), the time of the last attack and a comment such as `sshguard: 4 SSH attacks between 2026-12-08T10:01:02Z and 2026-12-08T10:07:00Z`; nothing else (no host names, no log lines: reports are public).
+
+What was reported is kept in `~/.local/state/srv-tools/abuseipdb-reported.json` (`$STATE_DIRECTORY` under systemd: `/var/lib/sec-tools`), so an attack is never reported twice. A report AbuseIPDB rejects (HTTP 422, e.g. the same IP within 15 minutes) counts as handled; network and server errors are retried in the next run and make the run fail.
+
+Quotas (free plan, measured):: `/check` 1,000 a day and `/report` 1,000 a day, counted separately; both reset at 00:00 UTC. The script reads the `X-RateLimit-Remaining` headers and prints what is left; on HTTP 429 it stops and leaves the rest for the next run.
+
+[[daily-reports]]
+== Daily reports (systemd)
+
+`abuseipdb-report.service` runs `locate-attackers.py --report` as a dynamic user in the `systemd-journal` group, with its state in `/var/lib/sec-tools` and its check cache in `/var/cache/sec-tools`. `abuseipdb-report.timer` starts it every day at 02:00 (plus up to one hour), after AbuseIPDB's quotas reset.
+
+[source,bash]
+----
+sudoedit /etc/default/abuseipdb-report.env     # ABUSEIPDB_API_KEY=...
+sudo make -C pkg run                           # dry run now, shows the journal
+sudoedit /etc/default/abuseipdb-report.env     # ABUSEIPDB_SEND=yes
+sudo make -C pkg enable                        # daily timer
+----
+
+`make` also provides `disable`, `start`, `stop`, `uninstall` (keeps the env file and `/var/lib/sec-tools`) and `reload`.
+
+== Files
+
+`src/locate-attackers.py`:: The script.
+`src/abuseipdb-report.service`, `src/abuseipdb-report.timer`:: Daily reporting.
+`src/abuseipdb-report.env.example`:: Its settings, installed as `/etc/default/abuseipdb-report.env`.

@@ -1,0 +1,24 @@
+post_install() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  cat <<MSG
+
+sec-tools installed. locate-attackers.py works right away. To report the
+attackers to AbuseIPDB once a day:
+
+  1. sudo make -C <srv-tools>/sec-tools/pkg setup
+     (creates /etc/default/abuseipdb-report.env, mode 0600: put the API
+     key in it)
+  2. sudo systemctl start abuseipdb-report.service   (dry run: check the
+     journal), then set ABUSEIPDB_SEND=yes in the env file
+  3. sudo systemctl enable --now abuseipdb-report.timer
+
+MSG
+}
+
+post_upgrade() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+post_remove() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}

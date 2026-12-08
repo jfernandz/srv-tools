@@ -1,0 +1,40 @@
+[Unit]
+Description=Report the attackers seen by sshguard to AbuseIPDB
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# API key and settings; dry run unless ABUSEIPDB_SEND=yes
+EnvironmentFile=/etc/default/abuseipdb-report.env
+ExecStart=@BINDIR@/locate-attackers.py --report
+
+DynamicUser=yes
+# to read the sshguard journal
+SupplementaryGroups=systemd-journal
+# what was reported (/var/lib/sec-tools) and the AbuseIPDB check cache
+# (/var/cache/sec-tools), exported as STATE_DIRECTORY / CACHE_DIRECTORY
+StateDirectory=sec-tools
+CacheDirectory=sec-tools
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+UMask=0077

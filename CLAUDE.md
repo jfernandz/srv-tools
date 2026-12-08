@@ -24,7 +24,7 @@ Every tool follows the same shape:
 | `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`), managed with `mcctl` | Makefile + PKGBUILD |
 | `p2p-tools` | Syncs ProtonVPN NAT-PMP forwarded ports into aMule / Transmission | Makefile + PKGBUILD |
 | `health-tools` | Pi temperature / throttling log + Telegram alerts (timer, every 5 min) | Makefile + PKGBUILD |
-| `sec-tools` | `locate-attackers.py`: per-IP report of sshguard attackers (offline geolocation, optional AbuseIPDB check) | none (plain script) |
+| `sec-tools` | `locate-attackers.py`: per-IP report of sshguard attackers (offline geolocation, AbuseIPDB check); `--report` + daily timer report them to AbuseIPDB | Makefile + PKGBUILD |
 
 ## Conventions
 
