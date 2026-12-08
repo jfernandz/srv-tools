@@ -42,10 +42,14 @@ sudo make install enable
 Scripts go to `/usr/local/bin`, units to `/etc/systemd/system` and settings to `/etc/default/<name>.env`. See each tool's README for its settings and extra targets.
 
 PKGBUILD tools (on Arch)::
-Check out the release tag and build the package from `<tool>/aur/PKGBUILD` (`makepkg -si` in that directory). The package is built from the files of the checkout; nothing is downloaded. These packages are for personal use and are not published to the AUR.
+Build the package from `<tool>/aur/PKGBUILD` (`makepkg -si` in that directory). It is built from the files of the checkout, nothing is downloaded, and its version comes from git: `0.4.0` on the `backup-tools-v0.4.0` tag, `0.4.0.r3.gabc1234` three commits to the tool later. Uncommitted changes in the tool are refused. These packages are for personal use and are not published to the AUR.
 
 == Versioning
 
-Each tool is released on its own, with a tag `<tool>-v<version>` (for example `backup-tools-v0.4.0`). For the Arch packages, releasing one means bumping `pkgver` in its `PKGBUILD`, committing, tagging and pushing.
+Each tool is released on its own, with a tag `<tool>-v<version>` (for example `backup-tools-v0.4.0`). Releasing is just tagging and pushing; the Arch packages take their version from the tag.
 
 Commit messages use the form `<tool>: <short description>`.
+
+== License
+
+GPL-3.0-or-later, see link:LICENSE[LICENSE].
