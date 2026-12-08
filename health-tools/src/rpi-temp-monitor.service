@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 EnvironmentFile=-/etc/default/rpi-temp-monitor.env
-ExecStart=/usr/local/bin/rpi-temp-monitor.sh
+ExecStart=@BINDIR@/rpi-temp-monitor.sh
 # Alert state must survive between runs (oneshot would otherwise drop it).
 RuntimeDirectory=rpi-temp-monitor
 RuntimeDirectoryPreserve=yes

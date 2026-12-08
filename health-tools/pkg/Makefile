@@ -1,43 +1,26 @@
-SCRIPT_NAME := rpi-temp-monitor.sh
-SERVICE_NAME := rpi-temp-monitor.service
-TIMER_NAME := rpi-temp-monitor.timer
-ENV_NAME := rpi-temp-monitor.env
+# health-tools: sudo make install setup enable (from this directory)
+TOOL      := health-tools
+SCRIPTS   := rpi-temp-monitor.sh
+UNITS     := rpi-temp-monitor.service rpi-temp-monitor.timer
+MAIN_UNIT := rpi-temp-monitor.timer
+EXAMPLES  := rpi-temp-monitor.env.example
 
-DESTDIR ?=
-BINDIR ?= /usr/local/bin
-SYSTEMD_UNIT_DIR ?= /etc/systemd/system
-ENV_DIR ?= /etc/default
+include ../../mk/common.mk
 
-SRC_DIR := ../src
+ENV_DEST := $(ENV_DIR)/rpi-temp-monitor.env
 
-ENV_DEST := $(DESTDIR)$(ENV_DIR)/$(ENV_NAME)
+# The env file holds the Telegram token: 0600, and never overwritten.
+setup:
+	$(call env_file,rpi-temp-monitor.env.example,$(ENV_DEST),0600)
+	$(daemon_reload)
 
-.PHONY: install uninstall reload enable disable run
-
-install:
-	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(SYSTEMD_UNIT_DIR)" "$(DESTDIR)$(ENV_DIR)"
-	install -m 0755 "$(SRC_DIR)/$(SCRIPT_NAME)" "$(DESTDIR)$(BINDIR)/$(SCRIPT_NAME)"
-	install -m 0644 "$(SRC_DIR)/$(SERVICE_NAME)" "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(SERVICE_NAME)"
-	install -m 0644 "$(SRC_DIR)/$(TIMER_NAME)" "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(TIMER_NAME)"
-	# The env file holds the Telegram token: 0600, and never overwrite an existing one.
-	test -e "$(ENV_DEST)" || install -m 0600 "$(SRC_DIR)/$(ENV_NAME).example" "$(ENV_DEST)"
-
-uninstall:
-	rm -f "$(DESTDIR)$(BINDIR)/$(SCRIPT_NAME)"
-	rm -f "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(SERVICE_NAME)"
-	rm -f "$(DESTDIR)$(SYSTEMD_UNIT_DIR)/$(TIMER_NAME)"
+uninstall: uninstall-note
+uninstall-note:
 	@echo "Kept $(ENV_DEST) (contains the Telegram token); remove it by hand if no longer needed."
-
-reload:
-	systemctl daemon-reload
-
-enable: reload
-	systemctl enable --now "$(TIMER_NAME)"
-
-disable:
-	systemctl disable --now "$(TIMER_NAME)"
 
 # Run one check now and show its output.
 run:
-	systemctl start "$(SERVICE_NAME)"
-	journalctl -u "$(SERVICE_NAME)" -n 5 --no-pager
+	systemctl start rpi-temp-monitor.service
+	journalctl -u rpi-temp-monitor.service -n 5 --no-pager
+
+.PHONY: uninstall-note run

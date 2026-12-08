@@ -20,7 +20,9 @@ Alert state lives in `/run/rpi-temp-monitor`, so it resets on reboot.
 [source,bash]
 ----
 cd health-tools/pkg
-sudo make install enable
+sudo make install setup enable
 sudoedit /etc/default/rpi-temp-monitor.env   # TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
 sudo make run                                # one check now
 ----
+
+`install` copies the script and the units; `setup` creates the env file (mode 0600, never overwritten). On Arch, `makepkg -si` in `aur/` replaces `make install`; `setup` is the same. `uninstall` keeps the env file.
