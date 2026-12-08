@@ -1,10 +1,24 @@
 [Unit]
 Description=MC Server (%i) in tmux
 After=network.target
+# with Restart=on-failure: give up after 3 failed starts in 10 minutes
+StartLimitIntervalSec=10min
+StartLimitBurst=3
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
+# mc-tmux-start.sh starts the server in a per-instance tmux server, reports
+# ready once it survived MC_STARTUP_GRACE, then stays as the main process
+# and exits with the server's exit status: the unit is active exactly while
+# the server runs (also when stopped from its own console), and crashes are
+# failures that Restart=on-failure acts on
+Type=notify
+NotifyAccess=all
+Restart=on-failure
+RestartSec=30
+# some servers exit with these after a normal "stop": not a failure
+SuccessExitStatus=130 143
+# configuration problems (missing jar, server dying on startup): no retry
+RestartPreventExitStatus=78
 # The mc system user is created by the package (sysusers.d). To run the
 # instances as someone else: systemctl edit mc@.service, then
 #   [Service]
@@ -19,7 +33,8 @@ EnvironmentFile=-/etc/default/mc/common.env
 EnvironmentFile=-/etc/default/mc/%i.env
 ExecStart=/usr/bin/mc-tmux-start.sh %i
 ExecStop=/usr/bin/mc-tmux-stop.sh %i
-TimeoutStopSec=180
+# player warnings (~66 s by default) + MC_STOP_TIMEOUT (120 s) + margin
+TimeoutStopSec=300
 
 [Install]
 WantedBy=multi-user.target

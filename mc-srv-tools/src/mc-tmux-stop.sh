@@ -18,8 +18,18 @@ MC_STOP_WARN_PLAYERS="${MC_STOP_WARN_PLAYERS:-1}"
 MC_STOP_WARN_DELAY="${MC_STOP_WARN_DELAY:-6}"
 MC_STOP_WARN_FILE="${MC_STOP_WARN_FILE:-}"
 
-if ! tmux has-session -t "$MC_TMUX_SESSION" 2>/dev/null; then
-  exit 0
+# One tmux server per instance, see mc-tmux-start.sh. Instances started by
+# mc-srv-tools < 0.5 live on the user's default tmux server instead: stop
+# those gracefully too rather than leaving them to systemd's SIGKILL.
+TMUX_SOCKET="mc-${INSTANCE}"
+if ! command tmux -L "$TMUX_SOCKET" has-session -t "$MC_TMUX_SESSION" 2>/dev/null \
+    && command tmux has-session -t "$MC_TMUX_SESSION" 2>/dev/null; then
+  TMUX_SOCKET=default
+fi
+tmux() { command tmux -L "$TMUX_SOCKET" "$@"; }
+
+if [[ "$(tmux display-message -p -t "$MC_TMUX_SESSION" '#{pane_dead}' 2>/dev/null || echo 1)" == 1 ]]; then
+  exit 0   # already stopped, e.g. with "stop" from the console
 fi
 
 if [[ "$MC_STOP_WARN_PLAYERS" == "1" ]]; then
@@ -62,8 +72,10 @@ fi
 
 tmux send-keys -t "$MC_TMUX_SESSION" "stop" C-m
 
+# done when the server has exited: its pane is dead (remain-on-exit, set by
+# mc-tmux-start.sh) or, for older instances, the session is gone
 for ((i=0; i<MC_STOP_TIMEOUT; i++)); do
-  if ! tmux has-session -t "$MC_TMUX_SESSION" 2>/dev/null; then
+  if [[ "$(tmux display-message -p -t "$MC_TMUX_SESSION" '#{pane_dead}' 2>/dev/null || echo 1)" == 1 ]]; then
     exit 0
   fi
   sleep 1

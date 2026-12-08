@@ -9,13 +9,20 @@ Minecraft servers as named instances.
 
 Each instance:
 
-- runs in its own tmux session
+- runs in its own tmux server (`tmux -L mc-<instance>`), so instances never share processes
 - is controlled by `mc@<instance>.service`
 
 == Units and Scripts
 
 `mc@.service`::
-Starts and stops a Minecraft instance in a tmux session. Instances run as the `mc` system user
+Starts and stops a Minecraft instance in a tmux session. The unit follows the server process:
+it is active while the server runs, goes inactive when the server stops (also with `stop` typed
+in the console, so nothing else will start it again behind your back) and is restarted after
+30 s if the server crashes (at most 3 times in 10 minutes). The last lines the server printed
+before dying go to the journal (`journalctl -u mc@<instance>`). A server that dies during
+startup, or a missing directory or jar, is a configuration error and is not retried.
++
+Instances run as the `mc` system user
 (home `/var/lib/mc`), created by the package. To use another user, add a drop-in with
 `systemctl edit mc@.service`:
 +
@@ -46,8 +53,9 @@ mcctl sudoers [status|enable|disable]
 ----
 +
 `console`, `send` and `log` act as the user the instance runs as: directly if that is you,
-through `sudo -u <user>` otherwise. Inside tmux, `console` switches to the session instead of
-nesting. Subcommand names take precedence over instance names, so `create` refuses them.
+through `sudo -u <user>` otherwise. Each instance has its own tmux
+server, so `console` from inside tmux nests: detach with `Ctrl-b Ctrl-b d`. Without mcctl:
+`sudo -u mc tmux -L mc-<instance> attach`. Subcommand names take precedence over instance names, so `create` refuses them.
 `create` (root) only writes the env file after checking the directory, the jar and that the
 instance user can write the directory; it does not download servers. `remove` (root) disables
 the unit and deletes the env file, never the server directory.
@@ -74,7 +82,10 @@ Java executable path. Default: `/usr/bin/java`.
 JVM heap settings. Default: `4G`.
 
 `MC_TMUX_SESSION`::
-tmux session name. Default: `mc-<instance>`.
+tmux session name. Default: `mc-<instance>`. The tmux socket is always `mc-<instance>`.
+
+`MC_STARTUP_GRACE`::
+Seconds the server must survive before the unit counts as started. Default: `3`.
 
 `MC_STOP_WARN_PLAYERS`::
 Send title/subtitle warnings before stop. Default: `1`.
@@ -87,7 +98,9 @@ Optional path to a custom warnings file.
 One Minecraft console command per line; blank lines and `#` comments are ignored.
 
 `MC_STOP_TIMEOUT`::
-Seconds to wait for graceful stop before failing stop operation.
+Seconds to wait for the server to exit after `stop` before killing it. Default: `120`.
+The unit allows 300 s for the whole stop (warnings included); if you raise this, raise
+`TimeoutStopSec=` in a drop-in too.
 
 == Sharing the instances with a group
 

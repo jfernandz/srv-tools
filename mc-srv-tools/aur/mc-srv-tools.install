@@ -33,6 +33,16 @@ next restart:  systemctl edit mc@.service  ->  [Service] User=<user> Group=<grou
 
 MSG
   fi
+  # 0.5.0: one tmux server per instance, and the unit follows the server
+  if [ "$(vercmp "$2" 0.5.0)" -lt 0 ]; then
+    cat <<MSG
+
+mc-srv-tools 0.5.0: each instance now gets its own tmux server and its unit
+follows the server process. Instances started by an older version still run
+the old way; restart them once:  mcctl restart <instance>
+
+MSG
+  fi
 }
 
 post_remove() {
