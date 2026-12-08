@@ -4,14 +4,15 @@ SCRIPTS   := rpi-temp-monitor.sh
 UNITS     := rpi-temp-monitor.service rpi-temp-monitor.timer
 MAIN_UNIT := rpi-temp-monitor.timer
 EXAMPLES  := rpi-temp-monitor.env.example
+# the Telegram token goes in it: 0600
+CONFIGS    = rpi-temp-monitor.env.example:$(ENV_DIR)/rpi-temp-monitor.env:0600
 
 include ../../mk/common.mk
 
 ENV_DEST := $(ENV_DIR)/rpi-temp-monitor.env
 
-# The env file holds the Telegram token: 0600, and never overwritten.
+# CONFIGS (the env file) are created by common.mk's setup
 setup:
-	$(call env_file,rpi-temp-monitor.env.example,$(ENV_DEST),0600)
 	$(daemon_reload)
 
 uninstall: uninstall-note

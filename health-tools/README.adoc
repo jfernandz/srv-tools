@@ -25,4 +25,4 @@ sudoedit /etc/default/rpi-temp-monitor.env   # TELEGRAM_BOT_TOKEN / TELEGRAM_CHA
 sudo make run                                # one check now
 ----
 
-`install` copies the script and the units; `setup` creates the env file (mode 0600, never overwritten). On Arch, `makepkg -si` in `aur/` replaces `make install`; `setup` is the same. `uninstall` keeps the env file.
+`install` copies the script and the units; `setup` creates the env file (mode 0600, never overwritten). On Arch, `makepkg -si` in `aur/` replaces both: the package ships the env file (mode 0600; pacman keeps your edits). `uninstall` keeps the env file.

@@ -2,11 +2,10 @@ post_install() {
   systemctl daemon-reload >/dev/null 2>&1 || true
   cat <<MSG
 
-health-tools installed. Configure it from the srv-tools checkout:
+health-tools installed. Configure it:
 
-  1. sudo make -C <srv-tools>/health-tools/pkg setup
-     (creates /etc/default/rpi-temp-monitor.env, mode 0600: put the
-     Telegram token and chat id in it)
+  1. sudoedit /etc/default/rpi-temp-monitor.env
+     (mode 0600: put the Telegram token and chat id in it)
   2. sudo systemctl enable --now rpi-temp-monitor.timer
 
 MSG
