@@ -157,34 +157,51 @@ def nice_ticks(vmax, count=4):
 
 
 def bucket_days(per_day, start, end, max_bars=92):
-    """[(label, tip label, (values...))] per day, or per week (Mondays) when
-    the span has more than max_bars days."""
+    """[(axis label, tip label, (values...), zoom from, zoom to)] per day, or
+    per week (from Monday) when the span has more than max_bars days. The
+    zoom bounds are the from/to URL parameters of the bar's days."""
     days = (end - start).days + 1
-    width = len(next(iter(per_day.values()), (0,)))
+    width = len(next(iter(per_day.values()), (0, 0)))
     if days <= max_bars:
         out = []
         for i in range(days):
             d = start + dt.timedelta(days=i)
             out.append((d.strftime("%b %-d"), d.strftime("%a %Y-%m-%d"),
-                        per_day.get(d, (0,) * width)))
+                        per_day.get(d, (0,) * width), d.isoformat(), d.isoformat()))
         return out, "day"
-    first = start - dt.timedelta(days=start.weekday())
+    week = start - dt.timedelta(days=start.weekday())
     out = []
-    week = first
     while week <= end:
         vals = [0] * width
         for i in range(7):
             v = per_day.get(week + dt.timedelta(days=i))
             if v:
                 vals = [a + (b or 0) for a, b in zip(vals, v)]
-        out.append((week.strftime("%b %-d"), f"week of {week.strftime('%Y-%m-%d')}", tuple(vals)))
+        out.append((week.strftime("%b %-d"), f"week of {week.strftime('%Y-%m-%d')}", tuple(vals),
+                    max(week, start).isoformat(), min(week + dt.timedelta(days=6), end).isoformat()))
         week += dt.timedelta(days=7)
     return out, "week"
 
 
-def bar_chart(buckets, series, unit, label):
-    """Stacked columns. buckets: [(axis label, tip label, values)], series:
-    [(name, css class)] bottom-up. Returns the chart HTML with legend and table."""
+def bucket_hours(per_hour, start, end):
+    """Like bucket_days, per hour from the datetime start (an o'clock) to end."""
+    width = len(next(iter(per_hour.values()), (0, 0)))
+    out = []
+    h = start
+    while h < end:
+        axis = h.strftime("%b %-d") if h.hour == 0 or h == start else h.strftime("%H:00")
+        key = h.strftime("%Y-%m-%dT%H")
+        out.append((axis, h.strftime("%a %Y-%m-%d %H:00–%H:59"),
+                    per_hour.get(h, (0,) * width), key, key))
+        h += dt.timedelta(hours=1)
+    return out, "hour"
+
+
+def bar_chart(buckets, series, unit, label, zoom=None):
+    """Stacked columns. buckets: see bucket_days; series: [(name, css class)]
+    bottom-up. zoom: the URL (with its query) that dragging over the bars or
+    clicking one opens with from/to added; None: no zoom.
+    Returns the chart HTML with legend and table."""
     totals = [sum(v or 0 for v in b[2]) for b in buckets]
     top, step = nice_ticks(max(totals, default=0))
     n = len(buckets)
@@ -195,14 +212,15 @@ def bar_chart(buckets, series, unit, label):
         grid.append(f'<span class="gl" style="bottom:{pct:.2f}%"><b>{esc(compact(int(v)))}</b></span>')
         v += step
     cols = []
-    for (axis, tip, values), total in zip(buckets, totals):
+    for (axis, tip, values, zfrom, zto), total in zip(buckets, totals):
         segs = "".join(
             f'<i class="seg {cls}" style="height:{(val or 0) / top * 100:.2f}%"></i>'
             for (name, cls), val in zip(series, values) if val)
         lines = [f"{total:,} {unit}{'' if total == 1 else 's'}", tip]
         if len(series) > 1:
             lines += [f"{name}: {(val or 0):,}" for (name, _), val in zip(series, values)]
-        cols.append(f'<div class="col" tabindex="0" data-tip="{esc(chr(10).join(lines))}">{segs}</div>')
+        z = f' data-from="{esc(zfrom)}" data-to="{esc(zto)}"' if zoom else ""
+        cols.append(f'<div class="col" tabindex="0"{z} data-tip="{esc(chr(10).join(lines))}">{segs}</div>')
     m = min(n, 7)
     idx = sorted({round(k * (n - 1) / (m - 1)) for k in range(m)}) if m > 1 else [0]
     xl = []
@@ -213,17 +231,23 @@ def bar_chart(buckets, series, unit, label):
     if len(series) > 1:
         legend = '<ul class="legend">' + "".join(
             f'<li><i class="key {cls}"></i>{esc(name)}</li>' for name, cls in series) + "</ul>"
+    if zoom:
+        legend = (legend or '<ul class="legend"></ul>').replace(
+            "</ul>", '<li class="hint">drag over the bars'
+            + ("" if "T" in buckets[0][3] else " or click one") + ' to zoom in</li></ul>')
     head = "".join(f"<th>{esc(name)}</th>" for name, _ in series) if len(series) > 1 else ""
     rows = "".join(
-        f"<tr><td>{esc(tip)}</td>"
-        + ("".join(f"<td>{fmt_int(v)}</td>" for v in values) if len(series) > 1 else "")
+        f"<tr><td>{esc(b[1])}</td>"
+        + ("".join(f"<td>{fmt_int(v)}</td>" for v in b[2]) if len(series) > 1 else "")
         + f"<td>{fmt_int(total)}</td></tr>"
-        for (axis, tip, values), total in zip(buckets, totals))
+        for b, total in zip(buckets, totals))
     table = (f'<details class="tableview"><summary>Table</summary><div class="scroll">'
              f'<table class="num"><thead><tr><th></th>{head}<th>Total</th></tr></thead>'
              f'<tbody>{rows}</tbody></table></div></details>')
-    return (f'<div class="barchart" role="img" aria-label="{esc(label)}">'
-            f'<div class="plot">{"".join(grid)}<div class="cols" style="--n:{n}">{"".join(cols)}</div></div>'
+    zattr = f' data-zoom="{esc(zoom)}"' if zoom else ""
+    return (f'<div class="barchart"{zattr} role="img" aria-label="{esc(label)}">'
+            f'<div class="plot">{"".join(grid)}<div class="cols" style="--n:{n}">{"".join(cols)}</div>'
+            f'<div class="brush" hidden></div></div>'
             f'<div class="xlabels">{"".join(xl)}</div></div>{legend}{table}')
 
 

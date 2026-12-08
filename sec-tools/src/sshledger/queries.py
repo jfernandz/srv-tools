@@ -1,8 +1,8 @@
 """The queries behind the web pages. All read-only.
 
 Times in the database are microseconds (events, logins, reports' attacks)
-or seconds (sent_at, fetched, observed); `since` here is always
-microseconds, or 0 for the whole history. Days and hours are local time
+or seconds (sent_at, fetched, observed); `since` and `until` here are
+always microseconds: the window [since, until). Days and hours are local time
 (SQLite's 'localtime' modifier, i.e. the host's time zone).
 """
 
@@ -12,86 +12,99 @@ import json
 from .textreport import blocked_now
 
 DAY_SQL = "date(ts / 1000000, 'unixepoch', 'localtime')"
+HOUR_SQL = "strftime('%Y-%m-%dT%H:00', ts / 1000000, 'unixepoch', 'localtime')"
 
 
 def ip_filter_sql(alias="ip"):
     return f"{alias} IN (SELECT ip FROM abuse_checks WHERE whitelisted = 1)"
 
 
-def overview(conn, since):
+def overview(conn, since, until):
     q = lambda sql, *a: conn.execute(sql, a).fetchone()[0]  # noqa: E731
+    w = (since, until)
     k = {}
-    k["attacks"] = q("SELECT count(*) FROM events WHERE kind = 'attack' AND ts >= ?", since)
-    k["ips"] = q("SELECT count(DISTINCT ip) FROM events WHERE kind = 'attack' AND ts >= ?", since)
+    k["attacks"] = q("SELECT count(*) FROM events WHERE kind = 'attack' AND ts >= ? AND ts < ?", *w)
+    k["ips"] = q("SELECT count(DISTINCT ip) FROM events WHERE kind = 'attack' "
+                 "AND ts >= ? AND ts < ?", *w)
     k["new_ips"] = q("SELECT count(*) FROM (SELECT min(ts) AS first FROM events "
-                     "WHERE kind = 'attack' GROUP BY ip) WHERE first >= ?", since)
+                     "WHERE kind = 'attack' GROUP BY ip) WHERE first >= ? AND first < ?", *w)
     k["countries"] = q("SELECT count(DISTINCT i.country) FROM events e JOIN ips i USING (ip) "
-                       "WHERE e.kind = 'attack' AND e.ts >= ?", since)
-    k["scanners"] = q("SELECT count(DISTINCT ip) FROM events WHERE kind = 'attack' AND ts >= ? "
-                      f"AND {ip_filter_sql()}", since)
-    k["logins"] = q("SELECT count(*) FROM logins WHERE ts >= ?", since)
-    k["reported"] = q("SELECT count(*) FROM reports WHERE status = 200 AND sent_at >= ?",
-                      since // 1000000)
+                       "WHERE e.kind = 'attack' AND e.ts >= ? AND e.ts < ?", *w)
+    k["scanners"] = q("SELECT count(DISTINCT ip) FROM events WHERE kind = 'attack' "
+                      f"AND ts >= ? AND ts < ? AND {ip_filter_sql()}", *w)
+    k["logins"] = q("SELECT count(*) FROM logins WHERE ts >= ? AND ts < ?", *w)
+    k["reported"] = q("SELECT count(*) FROM reports WHERE status = 200 "
+                      "AND sent_at >= ? AND sent_at < ?", since // 1000000, until // 1000000)
     k["blocked_now"] = len(blocked_now(conn))
     return k
+
+
+def first_day(conn):
+    """Local date of the first attack, or None."""
+    ts = conn.execute("SELECT min(ts) FROM events WHERE kind = 'attack'").fetchone()[0]
+    return dt.datetime.fromtimestamp(ts / 1e6).date() if ts else None
 
 
 def first_attack(conn):
     return conn.execute("SELECT min(ts) FROM events WHERE kind = 'attack'").fetchone()[0]
 
 
-def attacks_per_day(conn, since, ip=None):
-    """{date: (from non-scanners, from research scanners)}."""
-    where, args = "kind = 'attack' AND ts >= ?", [since]
+def attacks_per_day(conn, since, until, ip=None, hourly=False):
+    """{date: (from non-scanners, from research scanners)}; with hourly,
+    {datetime of the hour: ...}."""
+    where, args = "kind = 'attack' AND ts >= ? AND ts < ?", [since, until]
     if ip:
         where += " AND ip = ?"
         args.append(ip)
+    key = HOUR_SQL if hourly else DAY_SQL
     rows = conn.execute(
-        f"SELECT {DAY_SQL} AS d, sum(NOT ({ip_filter_sql()})), sum({ip_filter_sql()}) "
+        f"SELECT {key} AS d, sum(NOT ({ip_filter_sql()})), sum({ip_filter_sql()}) "
         f"FROM events WHERE {where} GROUP BY d", args)
-    return {dt.date.fromisoformat(d): (a, s) for d, a, s in rows}
+    parse = dt.datetime.fromisoformat if hourly else dt.date.fromisoformat
+    return {parse(d): (a, s) for d, a, s in rows}
 
 
-def attacks_by_hour(conn, since):
+def attacks_by_hour(conn, since, until):
     """{(weekday 0=Monday, hour): attacks}."""
     rows = conn.execute(
         "SELECT strftime('%w', ts / 1000000, 'unixepoch', 'localtime'), "
         "strftime('%H', ts / 1000000, 'unixepoch', 'localtime'), count(*) "
-        "FROM events WHERE kind = 'attack' AND ts >= ? GROUP BY 1, 2", (since,))
+        "FROM events WHERE kind = 'attack' AND ts >= ? AND ts < ? GROUP BY 1, 2", (since, until))
     return {((int(w) + 6) % 7, int(h)): n for w, h, n in rows}
 
 
-def top_countries(conn, since, limit=None):
+def top_countries(conn, since, until, limit=None):
     sql = ("SELECT i.country, count(DISTINCT e.ip) AS ips, count(*) AS attacks "
-           "FROM events e LEFT JOIN ips i USING (ip) WHERE e.kind = 'attack' AND e.ts >= ? "
+           "FROM events e LEFT JOIN ips i USING (ip) "
+           "WHERE e.kind = 'attack' AND e.ts >= ? AND e.ts < ? "
            "GROUP BY i.country ORDER BY attacks DESC, ips DESC")
     if limit:
         sql += f" LIMIT {int(limit)}"
-    return conn.execute(sql, (since,)).fetchall()
+    return conn.execute(sql, (since, until)).fetchall()
 
 
-def top_asns(conn, since, limit=15):
+def top_asns(conn, since, until, limit=15):
     return conn.execute(
         "SELECT i.asn, max(i.as_org) AS org, max(i.country) AS country, "
         "count(DISTINCT e.ip) AS ips, count(*) AS attacks, "
         f"count(DISTINCT CASE WHEN {ip_filter_sql('e.ip')} THEN e.ip END) AS scanners "
-        "FROM events e LEFT JOIN ips i USING (ip) WHERE e.kind = 'attack' AND e.ts >= ? "
-        "GROUP BY i.asn ORDER BY attacks DESC LIMIT ?", (since, limit)).fetchall()
+        "FROM events e LEFT JOIN ips i USING (ip) WHERE e.kind = 'attack' AND e.ts >= ? AND e.ts < ? "
+        "GROUP BY i.asn ORDER BY attacks DESC LIMIT ?", (since, until, limit)).fetchall()
 
 
-def top_users(conn, since, limit=15):
+def top_users(conn, since, until, limit=15):
     return conn.execute(
         "SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips "
-        "FROM logins WHERE ts >= ? GROUP BY user ORDER BY n DESC, user LIMIT ?",
-        (since, limit)).fetchall()
+        "FROM logins WHERE ts >= ? AND ts < ? GROUP BY user ORDER BY n DESC, user LIMIT ?",
+        (since, until, limit)).fetchall()
 
 
-def scanners(conn, since):
+def scanners(conn, since, until):
     return conn.execute(
         "SELECT coalesce(a.domain, a.isp, 'unknown') AS name, count(DISTINCT e.ip) AS ips, "
         "count(*) AS attacks FROM events e JOIN abuse_checks a USING (ip) "
-        "WHERE e.kind = 'attack' AND e.ts >= ? AND a.whitelisted = 1 "
-        "GROUP BY name ORDER BY ips DESC, attacks DESC", (since,)).fetchall()
+        "WHERE e.kind = 'attack' AND e.ts >= ? AND e.ts < ? AND a.whitelisted = 1 "
+        "GROUP BY name ORDER BY ips DESC, attacks DESC", (since, until)).fetchall()
 
 
 IP_SORTS = {
@@ -103,10 +116,10 @@ IP_SORTS = {
 }
 
 
-def attackers(conn, since, country=None, asn=None, kind=None, prefix=None,
+def attackers(conn, since, until, country=None, asn=None, kind=None, prefix=None,
               sort="last", limit=100, offset=0, blocked=None):
     """Attacking IPs with their figures; (rows, total count)."""
-    where, args = [], [since, since]
+    where, args = [], [since, until, since, until]
     if country:
         where.append("coalesce(i.country, '') = ?")
         args.append("" if country == "XX" else country)
@@ -129,9 +142,10 @@ def attackers(conn, since, country=None, asn=None, kind=None, prefix=None,
     cond = ("WHERE " + " AND ".join(where)) if where else ""
     base = (
         "FROM (SELECT ip, count(*) AS n, min(ts) AS first, max(ts) AS last FROM events "
-        "WHERE kind = 'attack' AND ts >= ? GROUP BY ip) a "
+        "WHERE kind = 'attack' AND ts >= ? AND ts < ? GROUP BY ip) a "
         "LEFT JOIN ips i USING (ip) LEFT JOIN abuse_checks c USING (ip) "
-        "LEFT JOIN (SELECT ip, count(*) AS n FROM logins WHERE ts >= ? GROUP BY ip) l USING (ip) "
+        "LEFT JOIN (SELECT ip, count(*) AS n FROM logins WHERE ts >= ? AND ts < ? GROUP BY ip) l "
+        "USING (ip) "
         f"{cond}")
     total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
     rows = conn.execute(
@@ -162,29 +176,34 @@ def ip_detail(conn, ip):
     }
 
 
-def reports_per_day(conn, since):
-    """{date: (reported, rejected)} by the day they were sent."""
+def reports_per_day(conn, since, until, hourly=False):
+    """{date: (reported, rejected)} by the day (or hour) they were sent."""
+    key = ("strftime('%Y-%m-%dT%H:00', sent_at, 'unixepoch', 'localtime')" if hourly
+           else "date(sent_at, 'unixepoch', 'localtime')")
     rows = conn.execute(
-        "SELECT date(sent_at, 'unixepoch', 'localtime') AS d, sum(status = 200), sum(status = 422) "
-        "FROM reports WHERE sent_at >= ? GROUP BY d", (since // 1000000,))
-    return {dt.date.fromisoformat(d): (a, b) for d, a, b in rows}
+        f"SELECT {key} AS d, sum(status = 200), sum(status = 422) "
+        "FROM reports WHERE sent_at >= ? AND sent_at < ? GROUP BY d",
+        (since // 1000000, until // 1000000))
+    parse = dt.datetime.fromisoformat if hourly else dt.date.fromisoformat
+    return {parse(d): (a, b) for d, a, b in rows}
 
 
-def reports(conn, since, limit=100, offset=0):
-    args = (since // 1000000,)
-    total = conn.execute("SELECT count(*) FROM reports WHERE sent_at >= ?", args).fetchone()[0]
+def reports(conn, since, until, limit=100, offset=0):
+    args = (since // 1000000, until // 1000000)
+    total = conn.execute("SELECT count(*) FROM reports WHERE sent_at >= ? AND sent_at < ?",
+                         args).fetchone()[0]
     rows = conn.execute(
         "SELECT r.*, i.country, i.asn, i.as_org FROM reports r LEFT JOIN ips i USING (ip) "
-        "WHERE r.sent_at >= ? ORDER BY r.sent_at DESC, r.id DESC LIMIT ? OFFSET ?",
+        "WHERE r.sent_at >= ? AND r.sent_at < ? ORDER BY r.sent_at DESC, r.id DESC LIMIT ? OFFSET ?",
         (*args, limit, offset)).fetchall()
     return rows, total
 
 
-def report_totals(conn, since):
+def report_totals(conn, since, until):
     return conn.execute(
         "SELECT sum(status = 200) AS reported, sum(status = 422) AS rejected, "
-        "count(DISTINCT ip) AS ips FROM reports WHERE sent_at >= ?",
-        (since // 1000000,)).fetchone()
+        "count(DISTINCT ip) AS ips FROM reports WHERE sent_at >= ? AND sent_at < ?",
+        (since // 1000000, until // 1000000)).fetchone()
 
 
 def quota(conn):

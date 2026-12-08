@@ -9,14 +9,17 @@ import time
 from functools import lru_cache
 
 from . import queries
-from .html import (ASSETS, Flags, ago, bar_chart, bucket_days, country_name, esc,
+from .html import (ASSETS, Flags, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
                    fmt_int, heatmap, ip_url, local, score_badge, share_bar, status_badges,
                    time_cell, url)
 from .textreport import blocked_now
 
-RANGES = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365, "all": None}
+RANGES = {"24h": None, "7d": 7, "30d": 30, "90d": 90, "1y": 365, "all": None}
 DEFAULT_RANGE = "30d"
 PAGE_SIZE = 100
+FOREVER = 2 ** 62
+HOURLY_MAX_DAYS = 3
+DATE_RE = r"\d{4}-\d{2}-\d{2}(T\d{2})?"
 
 ATTACK_SERIES = [("Other attackers", "s1"), ("Research scanners", "s2")]
 
@@ -34,14 +37,69 @@ def asset(name):
     return (ASSETS / name).read_text()
 
 
-def since_of(rng):
-    days = RANGES[rng]
-    return 0 if days is None else int((time.time() - days * 86400) * 1e6)
+class Window:
+    """The time window of a page: a preset range (whole days up to today,
+    or the last 24 hours) or the from/to of a zoom. since/until are the
+    microseconds [since, until); qs the URL parameters that keep it."""
+
+    def __init__(self, conn, preset=DEFAULT_RANGE, start=None, end=None):
+        now = dt.datetime.now()
+        today = now.date()
+        self.preset = preset
+        if preset == "24h":
+            last = now.replace(minute=0, second=0, microsecond=0)
+            self.first_dt, self.end_dt = last - dt.timedelta(hours=23), last + dt.timedelta(hours=1)
+        elif preset == "all":
+            first = queries.first_day(conn) or today
+            self.first_dt = dt.datetime.combine(first, dt.time())
+            self.end_dt = dt.datetime.combine(today + dt.timedelta(days=1), dt.time())
+        elif preset:
+            first = today - dt.timedelta(days=RANGES[preset] - 1)
+            self.first_dt = dt.datetime.combine(first, dt.time())
+            self.end_dt = dt.datetime.combine(today + dt.timedelta(days=1), dt.time())
+        else:
+            self.first_dt, self.end_dt = start, end
+        self.hourly = self.end_dt - self.first_dt <= dt.timedelta(days=HOURLY_MAX_DAYS)
+        self.since = int(self.first_dt.timestamp() * 1e6) if preset != "all" else 0
+        self.until = int(self.end_dt.timestamp() * 1e6) if not preset else FOREVER
+        self.first = self.first_dt.date()
+        self.last = (self.end_dt - dt.timedelta(microseconds=1)).date()
+        if preset:
+            self.qs = {"range": preset} if preset != DEFAULT_RANGE else {}
+        else:
+            self.qs = {"from": self.param(self.first_dt), "to": self.param(self.end_dt, end=True)}
+
+    @staticmethod
+    def param(t, end=False):
+        """from/to parameter of a start, or of an (exclusive) end."""
+        if t.hour == 0:
+            return (t.date() - dt.timedelta(days=1 if end else 0)).isoformat()
+        return (t - dt.timedelta(hours=1 if end else 0)).strftime("%Y-%m-%dT%H")
+
+    @property
+    def label(self):
+        if self.preset:
+            return {"24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days",
+                    "90d": "last 90 days", "1y": "last year", "all": "all time"}[self.preset]
+        whole_days = self.first_dt.hour == 0 and self.end_dt.hour == 0
+        fmt = "%a %b %-d, %Y" if whole_days else "%a %b %-d, %Y %H:00"
+        a = self.first_dt.strftime(fmt)
+        if whole_days:
+            b = self.last.strftime(fmt)
+            return a if a == b else f"{a} – {b}"
+        return f"{a} – {self.end_dt.strftime(fmt)}"
 
 
-def range_label(rng):
-    return {"24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days",
-            "90d": "last 90 days", "1y": "last year", "all": "all time"}[rng]
+def parse_point(v, end=False):
+    """A from/to parameter: a date (its whole day) or a date and hour."""
+    try:
+        if "T" in v:
+            t = dt.datetime.strptime(v, "%Y-%m-%dT%H")
+            return t + dt.timedelta(hours=1) if end else t
+        t = dt.datetime.combine(dt.date.fromisoformat(v), dt.time())
+        return t + dt.timedelta(days=1) if end else t
+    except ValueError:
+        raise BadRequest("bad date") from None
 
 
 class Params:
@@ -59,26 +117,45 @@ class Params:
             raise BadRequest(f"bad value for {name}")
         return v
 
-    def range(self):
-        r = self.get("range", "|".join(RANGES), DEFAULT_RANGE)
-        return r
+    def window(self, conn):
+        f, t = self.get("from", DATE_RE), self.get("to", DATE_RE)
+        if f or t:
+            start, end = parse_point(f or t), parse_point(t or f, end=True)
+            if end <= start:
+                start, end = parse_point(t, False), parse_point(f, end=True)
+            return Window(conn, None, start, end)
+        return Window(conn, self.get("range", "|".join(RANGES), DEFAULT_RANGE))
 
     def page(self):
         return int(self.get("page", r"[1-9]\d{0,4}", "1"))
 
 
-def layout(title, active, rng, body, flags, path, params=None, conn=None, nonce=""):
-    params = params or {}
+def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""):
+    """The page around body. w: its Window (None: no time range); params:
+    the page's other URL parameters, kept when the range changes."""
+    params = {k: v for k, v in (params or {}).items() if v not in (None, "")}
+    keep = w.qs if w else {}
     nav = "".join(
-        f'<a href="{esc(url(href, range=rng if rng != DEFAULT_RANGE else None))}"'
+        f'<a href="{esc(url(href, **keep))}"'
         f'{" aria-current=page" if key == active else ""}>{name}</a>'
         for key, name, href in (("overview", "Overview", "/"), ("ips", "Attackers", "/ips"),
                                 ("reports", "Reports", "/reports")))
-    ranges = ""
-    if rng:
-        ranges = '<nav class="ranges" aria-label="Time range">' + "".join(
-            f'<a href="{esc(url(path, **{**params, "range": r if r != DEFAULT_RANGE else None, "page": None}))}"'
-            f'{" aria-current=true" if r == rng else ""}>{r}</a>' for r in RANGES) + "</nav>"
+    toolbar = ""
+    if w:
+        presets = '<nav class="ranges" aria-label="Time range">' + "".join(
+            f'<a href="{esc(url(path, **params, range=r if r != DEFAULT_RANGE else None))}"'
+            f'{" aria-current=true" if r == w.preset else ""}>{r}</a>' for r in RANGES) + "</nav>"
+        hidden = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in params.items())
+        dates = (f'<form class="dates" method="get" action="{esc(path)}">{hidden}'
+                 f'<input type="date" name="from" value="{w.first.isoformat()}" aria-label="From" required>'
+                 f'<span>–</span>'
+                 f'<input type="date" name="to" value="{w.last.isoformat()}" aria-label="To" required>'
+                 f'<button>Show</button></form>')
+        zoomed = ""
+        if not w.preset:
+            zoomed = (f'<span class="zoomed">{esc(w.label)} '
+                      f'<a href="{esc(url(path, **params))}">reset</a></span>')
+        toolbar = f'<div class="toolbar">{zoomed}{presets}{dates}</div>'
     updated = ""
     if conn is not None:
         last = queries.last_import(conn)
@@ -103,7 +180,7 @@ def layout(title, active, rng, body, flags, path, params=None, conn=None, nonce=
   {updated}
 </header>
 <main>
-<div class="toolbar">{ranges}</div>
+{toolbar}
 {body}
 </main>
 <footer>
@@ -131,22 +208,29 @@ def stat(label, value, note=""):
     return f'<div class="stat"><span class="label">{esc(label)}</span><span class="value">{value}</span>{note}</div>'
 
 
-def attacks_chart(conn, since, rng, ip=None):
-    per_day = queries.attacks_per_day(conn, since, ip)
-    today = dt.date.today()
-    if since:
-        start = dt.datetime.fromtimestamp(since / 1e6).date()
+def attacks_chart(conn, w, ip=None, zoom=None):
+    """Attacks per hour, day or week of the window; or, for one ip, of its
+    whole history. zoom: see bar_chart."""
+    now = dt.datetime.now()
+    if ip:
+        per_day = queries.attacks_per_day(conn, 0, FOREVER, ip)
+        if not per_day:
+            return '<p class="empty">No attacks.</p>'
+        buckets, per = bucket_days(per_day, min(per_day), now.date())
+        buckets = [(*b[:2], (sum(b[2]),), *b[3:]) for b in buckets]
+        return bar_chart(buckets, [("Attacks", "s1")], "attack", f"Attacks per {per}")
+    if w.hourly:
+        per_hour = queries.attacks_per_day(conn, w.since, w.until, hourly=True)
+        end = min(w.end_dt, now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1))
+        buckets, per = bucket_hours(per_hour, w.first_dt, end)
+        empty = not per_hour
     else:
-        start = min(per_day, default=today)
-    if not per_day:
+        per_day = queries.attacks_per_day(conn, w.since, w.until)
+        buckets, per = bucket_days(per_day, w.first, min(w.last, now.date()))
+        empty = not per_day
+    if empty or not buckets:
         return '<p class="empty">No attacks in this period.</p>'
-    if ip:
-        start = max(start, min(per_day))
-    buckets, per = bucket_days(per_day, start, today)
-    series = ATTACK_SERIES if not ip else [("Attacks", "s1")]
-    if ip:
-        buckets = [(a, t, (sum(v),)) for a, t, v in buckets]
-    return bar_chart(buckets, series, "attack", f"Attacks per {per}, {range_label(rng)}")
+    return bar_chart(buckets, ATTACK_SERIES, "attack", f"Attacks per {per}, {w.label}", zoom)
 
 
 def quota_block(conn):
@@ -175,11 +259,10 @@ def quota_block(conn):
 # --- / -------------------------------------------------------------------
 
 def overview(conn, params, nonce):
-    rng = params.range()
-    since = since_of(rng)
+    w = params.window(conn)
     flags = Flags()
-    k = queries.overview(conn, since)
-    rq = (lambda **kw: url("/ips", range=rng if rng != DEFAULT_RANGE else None, **kw))
+    k = queries.overview(conn, w.since, w.until)
+    rq = (lambda **kw: url("/ips", **w.qs, **kw))
 
     stats = "".join([
         stat("Attacks", fmt_int(k["attacks"])),
@@ -190,27 +273,27 @@ def overview(conn, params, nonce):
         stat("Login attempts", fmt_int(k["logins"]), "invalid users and failed logins"),
         stat("Blocked now", f'<a href="{esc(url("/ips", kind="blocked", range="all"))}">'
                             f'{fmt_int(k["blocked_now"])}</a>'),
-        stat("Reported", f'<a href="{esc(url("/reports", range=rng if rng != DEFAULT_RANGE else None))}">'
+        stat("Reported", f'<a href="{esc(url("/reports", **w.qs))}">'
                          f'{fmt_int(k["reported"])}</a>', "to AbuseIPDB"),
     ])
     parts = [f'<div class="stats hero">{stats}</div>']
 
-    parts.append(card("Attacks", attacks_chart(conn, since, rng), wide=True,
-                      sub=f"sshguard attacks, {esc(range_label(rng))}"))
-    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, since)), wide=True,
+    parts.append(card("Attacks", attacks_chart(conn, w, zoom="/"), wide=True,
+                      sub=f"sshguard attacks, {esc(w.label)}"))
+    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, w.since, w.until)), wide=True,
                       sub="Attacks by weekday and hour (local time)"))
 
     total = k["attacks"]
     rows = []
-    for r in queries.top_countries(conn, since, 15):
+    for r in queries.top_countries(conn, w.since, w.until, 15):
         rows.append(f'<tr><td>{flags.country(r["country"], rq(country=r["country"] or "XX"))}</td>'
                     f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
                     f'<td class="bar">{share_bar(r["attacks"], total)}</td></tr>')
     parts.append(card("Top countries", table(["Country", "IPs", "Attacks", ""], rows),
-                      f'<a class="more" href="{esc(url("/countries", range=rng if rng != DEFAULT_RANGE else None))}">all</a>'))
+                      f'<a class="more" href="{esc(url("/countries", **w.qs))}">all</a>'))
 
     rows = []
-    for r in queries.top_asns(conn, since, 15):
+    for r in queries.top_asns(conn, w.since, w.until, 15):
         name = f'AS{r["asn"]} {r["org"] or ""}'.strip() if r["asn"] else "Unknown"
         rows.append(f'<tr><td><span class="country">{flags(r["country"])}'
                     f'<a href="{esc(rq(asn=r["asn"] or 0))}">{esc(name)}</a></span></td>'
@@ -220,7 +303,7 @@ def overview(conn, params, nonce):
                                                   opt={3})))
 
     rows = []
-    for r in queries.top_users(conn, since, 15):
+    for r in queries.top_users(conn, w.since, w.until, 15):
         user = esc(r["user"]) if r["user"] else '<span class="muted">(empty)</span>'
         mark = ' <span class="badge warn" title="an account that exists here"><i class="dot"></i>exists</span>' \
             if r["valid"] else ""
@@ -230,7 +313,7 @@ def overview(conn, params, nonce):
                       sub="From the sshd log: invalid users and failed logins of existing accounts"))
 
     rows = []
-    for r in queries.scanners(conn, since):
+    for r in queries.scanners(conn, w.since, w.until):
         rows.append(f'<tr><td>{esc(r["name"])}</td><td class="n">{fmt_int(r["ips"])}</td>'
                     f'<td class="n">{fmt_int(r["attacks"])}</td></tr>')
     parts.append(card("Research scanners", table(["Scanner", "IPs", "Attacks"], rows),
@@ -238,13 +321,13 @@ def overview(conn, params, nonce):
                       sub="Whitelisted by AbuseIPDB: never reported"))
 
     blocked = blocked_now(conn)
-    recent, _ = queries.attackers(conn, since, limit=15)
-    parts.append(card("Latest attackers", attackers_table(recent, flags, blocked, rng), wide=True,
+    recent, _ = queries.attackers(conn, w.since, w.until, limit=15)
+    parts.append(card("Latest attackers", attackers_table(recent, flags, blocked, w), wide=True,
                       extra=f'<a class="more" href="{esc(rq())}">all</a>'))
     parts.append(card("AbuseIPDB quota", quota_block(conn), wide=True))
 
     body = f'<div class="grid">{"".join(parts)}</div>'
-    return layout("Overview", "overview", rng, body, flags, "/", conn=conn, nonce=nonce)
+    return layout("Overview", "overview", w, body, flags, "/", conn=conn, nonce=nonce)
 
 
 def table(headers, rows, opt=(), cls=""):
@@ -255,7 +338,7 @@ def table(headers, rows, opt=(), cls=""):
             f'<tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def attackers_table(rows, flags, blocked, rng):
+def attackers_table(rows, flags, blocked, w):
     out = []
     for r in rows:
         org = f'AS{r["asn"]} {r["as_org"] or ""}'.strip() if r["asn"] else ""
@@ -276,17 +359,16 @@ def attackers_table(rows, flags, blocked, rng):
 # --- /countries ----------------------------------------------------------
 
 def countries(conn, params, nonce):
-    rng = params.range()
-    since = since_of(rng)
+    w = params.window(conn)
     flags = Flags()
-    rows_ = queries.top_countries(conn, since)
+    rows_ = queries.top_countries(conn, w.since, w.until)
     total = sum(r["attacks"] for r in rows_)
-    rows = [f'<tr><td>{flags.country(r["country"], url("/ips", country=r["country"] or "XX", range=rng if rng != DEFAULT_RANGE else None))}</td>'
+    rows = [f'<tr><td>{flags.country(r["country"], url("/ips", country=r["country"] or "XX", **w.qs))}</td>'
             f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
             f'<td class="bar">{share_bar(r["attacks"], total)}</td></tr>' for r in rows_]
     body = card(f"Countries ({len(rows_)})", table(["Country", "IPs", "Attacks", ""], rows), wide=True,
-                sub=esc(range_label(rng)))
-    return layout("Countries", "overview", rng, body, flags, "/countries", conn=conn, nonce=nonce)
+                sub=esc(w.label))
+    return layout("Countries", "overview", w, body, flags, "/countries", conn=conn, nonce=nonce)
 
 
 # --- /ips ----------------------------------------------------------------
@@ -298,8 +380,7 @@ SORTS = {"last": "Last attack", "first": "First attack", "attacks": "Attacks",
 
 
 def ips(conn, params, nonce):
-    rng = params.range()
-    since = since_of(rng)
+    w = params.window(conn)
     country = params.get("country", r"[A-Z]{2}")
     asn_s = params.get("asn", r"\d{1,10}")
     asn = int(asn_s) if asn_s is not None else None
@@ -309,16 +390,16 @@ def ips(conn, params, nonce):
     page = params.page()
     flags = Flags()
     blocked = blocked_now(conn)
-    rows, total = queries.attackers(conn, since, country, asn, kind, prefix, sort,
+    rows, total = queries.attackers(conn, w.since, w.until, country, asn, kind, prefix, sort,
                                     PAGE_SIZE, (page - 1) * PAGE_SIZE, blocked)
     keep = {"country": country, "asn": asn_s, "kind": kind, "q": prefix, "sort": sort if sort != "last" else None,
-            "range": rng if rng != DEFAULT_RANGE else None}
+            **w.qs}
 
     def opts(name, choices, current):
         return "".join(f'<option value="{esc(v)}"{" selected" if v == current else ""}>{esc(t)}</option>'
                        for v, t in choices.items())
     hidden = "".join(f'<input type="hidden" name="{n}" value="{esc(v)}">'
-                     for n, v in (("range", keep["range"]), ("country", country), ("asn", asn_s)) if v)
+                     for n, v in (*w.qs.items(), ("country", country), ("asn", asn_s)) if v)
     filters = (f'<form class="filters" method="get" action="/ips">{hidden}'
                f'<label>Show <select name="kind">{opts("kind", KINDS, kind)}</select></label>'
                f'<label>Sort by <select name="sort">{opts("sort", SORTS, sort)}</select></label>'
@@ -341,10 +422,10 @@ def ips(conn, params, nonce):
         nxt = f'<a href="{esc(url("/ips", **keep, page=page + 1))}">next →</a>' if page < pages else ""
         pager = f'<nav class="pager">{prev}<span>page {page} of {pages}</span>{nxt}</nav>'
     body = card(f"Attackers ({fmt_int(total)})",
-                f"{filters}{chips_html}{attackers_table(rows, flags, blocked, rng)}{pager}", wide=True,
-                sub=f"IPs that attacked in the {esc(range_label(rng))}")
-    return layout("Attackers", "ips", rng, body, flags, "/ips",
-                  {k: v for k, v in keep.items() if k != "range"}, conn=conn, nonce=nonce)
+                f"{filters}{chips_html}{attackers_table(rows, flags, blocked, w)}{pager}", wide=True,
+                sub=f"IPs that attacked in the {esc(w.label)}")
+    return layout("Attackers", "ips", w, body, flags, "/ips",
+                  {k: v for k, v in keep.items() if k not in ("range", "from", "to")}, conn=conn, nonce=nonce)
 
 
 # --- /ip/<addr> ----------------------------------------------------------
@@ -382,7 +463,7 @@ def ip_page(conn, raw, nonce):
 
     parts = [card("sshguard", summary, wide=True)]
     if attacks:
-        parts.append(card("Attacks", attacks_chart(conn, 0, "all", ip), wide=True))
+        parts.append(card("Attacks", attacks_chart(conn, None, ip=ip), wide=True))
 
     if c:
         fields = [
@@ -441,27 +522,30 @@ def ip_page(conn, raw, nonce):
 # --- /reports ------------------------------------------------------------
 
 def reports(conn, params, nonce):
-    rng = params.range()
-    since = since_of(rng)
+    w = params.window(conn)
     page = params.page()
     flags = Flags()
-    tot = queries.report_totals(conn, since)
+    tot = queries.report_totals(conn, w.since, w.until)
     stats = '<div class="stats">' + "".join([
         stat("Reported", fmt_int(tot["reported"])),
         stat("Rejected", fmt_int(tot["rejected"]), "by AbuseIPDB, e.g. within 15 min"),
         stat("IPs", fmt_int(tot["ips"])),
     ]) + "</div>"
-    parts = [card("Reports", stats, wide=True, sub=f"Sent to AbuseIPDB, {esc(range_label(rng))}")]
+    parts = [card("Reports", stats, wide=True, sub=f"Sent to AbuseIPDB, {esc(w.label)}")]
 
-    per_day = queries.reports_per_day(conn, since)
-    if per_day:
-        today = dt.date.today()
-        start = dt.datetime.fromtimestamp(since / 1e6).date() if since else min(per_day)
-        buckets, per = bucket_days(per_day, start, today)
+    per = queries.reports_per_day(conn, w.since, w.until, hourly=w.hourly)
+    if per:
+        now = dt.datetime.now()
+        if w.hourly:
+            end = min(w.end_dt, now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1))
+            buckets, unit = bucket_hours(per, w.first_dt, end)
+        else:
+            buckets, unit = bucket_days(per, w.first, min(w.last, now.date()))
         parts.append(card("Reports sent", bar_chart(buckets, [("Reported", "s1"), ("Rejected", "s2")],
-                                                    "report", f"Reports per {per}"), wide=True))
+                                                    "report", f"Reports per {unit}", zoom="/reports"),
+                          wide=True))
 
-    rows_, total = queries.reports(conn, since, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    rows_, total = queries.reports(conn, w.since, w.until, PAGE_SIZE, (page - 1) * PAGE_SIZE)
     rows = []
     for r in rows_:
         result = ("reported" if r["status"] == 200 else f'rejected: {esc(r["detail"] or "")}')
@@ -474,7 +558,7 @@ def reports(conn, params, nonce):
                     f'<td>{result}{score}</td></tr>')
     pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
     pager = ""
-    keep = {"range": rng if rng != DEFAULT_RANGE else None}
+    keep = dict(w.qs)
     if pages > 1:
         prev = f'<a href="{esc(url("/reports", **keep, page=page - 1))}">← newer</a>' if page > 1 else ""
         nxt = f'<a href="{esc(url("/reports", **keep, page=page + 1))}">older →</a>' if page < pages else ""
@@ -484,7 +568,7 @@ def reports(conn, params, nonce):
                       wide=True, sub="Score: what AbuseIPDB answered right after the report"))
     parts.append(card("AbuseIPDB quota", quota_block(conn), wide=True))
     body = f'<div class="grid">{"".join(parts)}</div>'
-    return layout("Reports", "reports", rng, body, flags, "/reports", conn=conn, nonce=nonce)
+    return layout("Reports", "reports", w, body, flags, "/reports", conn=conn, nonce=nonce)
 
 
 def not_found(nonce, what="Not found"):

@@ -59,3 +59,85 @@
   });
   window.addEventListener("scroll", hide, { passive: true });
 })();
+
+// Zoom: dragging over the bars of a chart with data-zoom selects a range of
+// them, clicking one bar (a day or a week) selects it; either opens the page
+// for that range (?from=&to=), so every figure on it follows. Back undoes it.
+(function () {
+  "use strict";
+  var DRAG_PX = 5;
+
+  function setup(chart) {
+    var cols = chart.querySelector(".cols");
+    var brush = chart.querySelector(".brush");
+    var bars = Array.prototype.slice.call(cols.querySelectorAll(".col"));
+    if (!bars.length || !brush) return;
+    var down = null, dragging = false;
+
+    function index(clientX) {
+      var r = cols.getBoundingClientRect();
+      var i = Math.floor((clientX - r.left) / r.width * bars.length);
+      return Math.max(0, Math.min(bars.length - 1, i));
+    }
+    function go(i0, i1) {
+      var a = Math.min(i0, i1), b = Math.max(i0, i1);
+      var base = chart.getAttribute("data-zoom");
+      var q = "from=" + encodeURIComponent(bars[a].getAttribute("data-from")) +
+              "&to=" + encodeURIComponent(bars[b].getAttribute("data-to"));
+      location.href = base + (base.indexOf("?") < 0 ? "?" : "&") + q;
+    }
+    function show(i0, i1) {
+      var a = Math.min(i0, i1), b = Math.max(i0, i1);
+      var r = cols.getBoundingClientRect();
+      var w = r.width / bars.length;
+      brush.style.left = (a * w) + "px";
+      brush.style.width = ((b - a + 1) * w) + "px";
+      brush.hidden = false;
+    }
+    function end(e) {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", cancel);
+      var was = dragging, start = down;
+      down = null;
+      dragging = false;
+      brush.hidden = true;
+      if (start === null) return;
+      if (was) {
+        go(start.i, index(e.clientX));
+      } else if ((bars[start.i].getAttribute("data-from") || "").indexOf("T") < 0) {
+        go(start.i, start.i);   // a click on a day or a week; an hour is as far as it goes
+      }
+    }
+    function cancel() {
+      down = null;
+      dragging = false;
+      brush.hidden = true;
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", cancel);
+    }
+    function move(e) {
+      if (down === null) return;
+      if (!dragging && Math.abs(e.clientX - down.x) < DRAG_PX) return;
+      dragging = true;
+      show(down.i, index(e.clientX));
+    }
+    cols.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      down = { x: e.clientX, i: index(e.clientX) };
+      dragging = false;
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", end);
+      document.addEventListener("pointercancel", cancel);
+    });
+    // keyboard: Enter on a focused bar zooms to it
+    cols.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      var i = bars.indexOf(e.target);
+      if (i >= 0 && (bars[i].getAttribute("data-from") || "").indexOf("T") < 0) go(i, i);
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll(".barchart[data-zoom]"), setup);
+})();

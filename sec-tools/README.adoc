@@ -106,7 +106,7 @@ The pages:
 `/ip/<address>`:: One IP: location and network, its attacks per day, sshguard's log, the user names it tried, its AbuseIPDB check and what was reported.
 `/reports`:: What was reported to AbuseIPDB and what it rejected.
 
-Most pages take a time range (24 hours to all time; 30 days by default). Times are the server's local time. Every chart has its numbers in a table below it.
+Most pages take a time range: a preset (the last 24 hours, or 7, 30, 90 or 365 whole days up to today; 30 by default; or all time) or any dates you pick. Drag over the bars of a chart to zoom in to those days (or hours), or click a bar to zoom in to its day or week: the whole page follows the new range, and the browser's back button undoes it. Ranges of up to three days are shown per hour, up to 92 per day, longer ones per week. Times are the server's local time. Every chart has its numbers in a table below it.
 
 Each page is a single HTML document with its styles, script and flags inside: nothing is loaded from elsewhere, and a strict Content-Security-Policy keeps it that way. The server answers only `GET` and `HEAD`, and only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, so a web page can't reach it through DNS rebinding.
 
