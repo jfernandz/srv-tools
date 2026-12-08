@@ -15,7 +15,17 @@ Each instance:
 == Units and Scripts
 
 `mc@.service`::
-Starts and stops a Minecraft instance in a tmux session.
+Starts and stops a Minecraft instance in a tmux session. Instances run as the `mc` system user
+(home `/var/lib/mc`), created by the package. To use another user, add a drop-in with
+`systemctl edit mc@.service`:
++
+----
+[Service]
+User=<user>
+Group=<group>
+----
++
+The instance directories (`MC_SERVER_DIR`) must be writable by that user.
 
 == Configuration
 
@@ -65,12 +75,16 @@ systemctl enable --now mc@fabric_kmz.service
 Attach to the instance console:
 
 ----
-tmux attach -t mc-fabric_kmz
+sudo -u mc tmux attach -t mc-fabric_kmz
 ----
 
 == Files
 
 `/usr/lib/systemd/system/mc@.service`
+
+`/usr/lib/sysusers.d/mc-srv-tools.conf`
+
+`/usr/lib/tmpfiles.d/mc-srv-tools.conf`
 
 `/usr/bin/mc-tmux-start.sh`
 

@@ -4,6 +4,9 @@ post_install() {
 
 mc-srv-tools installed.
 
+Instances run as the "mc" system user (home /var/lib/mc). To use another
+user: systemctl edit mc@.service  ->  [Service] User=<user> Group=<group>
+
 Next steps:
   1. Copy env examples from:
      /usr/share/doc/mc-srv-tools/examples/
@@ -16,6 +19,16 @@ MSG
 
 post_upgrade() {
   systemctl daemon-reload >/dev/null 2>&1 || true
+  # mc@.service used to run as a hard-coded user; it now runs as "mc"
+  if ! grep -qs '^User=' /etc/systemd/system/mc@.service.d/*.conf; then
+    cat <<MSG
+
+mc-srv-tools: mc@ instances now run as the "mc" system user. If your
+instances belong to another user, keep it with a drop-in before their
+next restart:  systemctl edit mc@.service  ->  [Service] User=<user> Group=<group>
+
+MSG
+  fi
 }
 
 post_remove() {

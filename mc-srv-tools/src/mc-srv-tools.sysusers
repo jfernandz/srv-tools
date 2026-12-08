@@ -1,0 +1,2 @@
+# System user the mc@ instances run as by default (see mc@.service)
+u mc - "Minecraft server instances" /var/lib/mc

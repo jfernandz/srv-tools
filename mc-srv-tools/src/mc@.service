@@ -5,8 +5,13 @@ After=network.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-User=wyre
-Group=wyre
+# The mc system user is created by the package (sysusers.d). To run the
+# instances as someone else: systemctl edit mc@.service, then
+#   [Service]
+#   User=<user>
+#   Group=<group>
+User=mc
+Group=mc
 EnvironmentFile=-/etc/default/mc/common.env
 EnvironmentFile=-/etc/default/mc/%i.env
 ExecStart=/usr/bin/mc-tmux-start.sh %i

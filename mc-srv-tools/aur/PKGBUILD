@@ -53,6 +53,8 @@ package() {
   sed 's|/usr/local/bin/|/usr/bin/|g' src/mc@.service > "$srcdir/mc@.service.pkg"
 
   install -m0644 "$srcdir/mc@.service.pkg" "$pkgdir/usr/lib/systemd/system/mc@.service"
+  install -Dm0644 src/mc-srv-tools.sysusers "$pkgdir/usr/lib/sysusers.d/mc-srv-tools.conf"
+  install -Dm0644 src/mc-srv-tools.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/mc-srv-tools.conf"
 
   install -m0644 src/mc-common.env.example "$pkgdir/usr/share/doc/$pkgname/examples/mc-common.env.example"
   install -m0644 src/mc-instance.env.example "$pkgdir/usr/share/doc/$pkgname/examples/mc-instance.env.example"
