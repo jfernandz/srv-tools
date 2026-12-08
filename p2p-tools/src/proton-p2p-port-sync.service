@@ -15,7 +15,9 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=false
-ReadWritePaths=/run /home/pi/.aMule /home/pi/.config/transmission-daemon
+# make install adds the aMule and Transmission config dirs in
+# proton-p2p-port-sync.service.d/paths.conf (from the env file)
+ReadWritePaths=/run
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

@@ -9,14 +9,17 @@ GATEWAY="${GATEWAY:-10.2.0.1}"
 LIFETIME="${LIFETIME:-60}"
 SLEEP_SECS="${SLEEP_SECS:-45}"
 
+ENV_FILE=/etc/default/proton-p2p-port-sync.env
+
 # aMule settings
-AMULE_USER="${AMULE_USER:-pi}"
-AMULE_CONF="${AMULE_CONF:-/home/pi/.aMule/amule.conf}"
+: "${AMULE_USER:?AMULE_USER is not set (see $ENV_FILE)}"
+_amule_home="$(getent passwd "$AMULE_USER" | cut -d: -f6)"
+AMULE_CONF="${AMULE_CONF:-${_amule_home}/.aMule/amule.conf}"
 AMULE_SERVICE="${AMULE_SERVICE:-amule-daemon.service}"
 AMULE_INTERNAL_PORT="${AMULE_INTERNAL_PORT:-1}"
 
 # Transmission settings
-TRANSMISSION_USER="${TRANSMISSION_USER:-pi}"
+: "${TRANSMISSION_USER:?TRANSMISSION_USER is not set (see $ENV_FILE)}"
 _transmission_home="$(getent passwd "$TRANSMISSION_USER" | cut -d: -f6)"
 TRANSMISSION_CONF="${TRANSMISSION_CONF:-${_transmission_home}/.config/transmission-daemon/settings.json}"
 TRANSMISSION_SERVICE="${TRANSMISSION_SERVICE:-transmission-daemon.service}"

@@ -1,8 +1,8 @@
-= ProtonVPN aMule Port Sync
+= p2p-tools: ProtonVPN port sync for aMule and Transmission
 
-This directory contains a small systemd-managed helper for keeping aMule's TCP and UDP listen ports aligned with the forwarded port assigned by ProtonVPN NAT-PMP.
+A small systemd service that keeps the listen ports of aMule and Transmission aligned with the ports ProtonVPN forwards through NAT-PMP.
 
-It is intended for Linux systems that connect to ProtonVPN using a manual WireGuard setup and need aMule updated automatically whenever the forwarded port changes.
+It is meant for Linux hosts (a Raspberry Pi running Raspberry Pi OS, here) that connect to ProtonVPN with a manual WireGuard setup and need both clients updated whenever a forwarded port changes.
 
 == What Proton Requires
 
@@ -18,16 +18,20 @@ Relevant ProtonVPN references:
 * https://protonvpn.com/support/port-forwarding-manual-setup[How to manually set up port forwarding]
 * https://protonvpn.com/support/wireguard-linux[How to manually configure WireGuard on Linux]
 
+
 == Files
 
-`src/proton-amule-port-sync.sh`::
-Requests and renews the forwarded ProtonVPN port, updates `Port=` and `UDPPort=` in `amule.conf`, and restarts the aMule service when the port changes.
+`src/proton-p2p-port-sync.sh`::
+Requests and renews two forwarded ProtonVPN ports, one for aMule and one for Transmission, and writes them into each client's config.
 
-`src/proton-amule-port-sync.service`::
+`src/proton-p2p-port-sync.service`::
 Systemd unit that runs the sync loop continuously.
 
-`src/proton-amule-port-sync.env.example`::
-Example environment file loaded by the unit through `EnvironmentFile=`.
+`src/proton-p2p-port-sync.env.example`::
+Example environment file, installed as `/etc/default/proton-p2p-port-sync.env`.
+
+`pkg/Makefile`::
+Installs the script, the unit, the environment file and the systemd drop-ins described below.
 
 == Proton WireGuard Setup
 
@@ -89,65 +93,67 @@ natpmpc -g 10.2.0.1
 
 The helper script in this repo automates the last step and also pushes the active forwarded port into aMule.
 
+The helper script in this repo automates the last step and also pushes the forwarded ports into aMule and Transmission.
+
 == Install
 
-Install dependencies first. On Debian or Ubuntu:
+Install the dependencies first. On Debian or Raspberry Pi OS:
 
 [source,bash]
 ----
-sudo apt install natpmpc
+sudo apt install natpmpc jq
 ----
 
-Then install the helper files:
-
-[source,bash]
-----
-sudo make -C pkg install
-----
-
-If you do not want to keep the example values as-is, edit the environment file after copying it:
+The first `make install` creates `/etc/default/proton-p2p-port-sync.env` from the example and stops, asking you to set the users aMule and Transmission run as:
 
 [source,bash]
 ----
-sudoedit /etc/default/proton-amule-port-sync.env
+cd pkg
+sudo make install                                   # creates the env file, stops
+sudoedit /etc/default/proton-p2p-port-sync.env      # set AMULE_USER and TRANSMISSION_USER
+sudo make install                                   # installs everything
 ----
+
+The env file is never overwritten by later installs. Besides the script and the unit, `make install` writes three systemd drop-ins from it:
+
+`/etc/systemd/system/proton-p2p-port-sync.service.d/paths.conf`::
+`ReadWritePaths=` for the aMule and Transmission config directories (the unit runs with `ProtectSystem=strict`).
+
+`/etc/systemd/system/transmission-daemon.service.d/override.conf`::
+Runs `transmission-daemon` as `TRANSMISSION_USER` and orders it after the sync service.
+
+`/etc/systemd/system/amule-daemon.service.d/override.conf`::
+Orders aMule after the sync service.
+
+Run `sudo make install` again after changing the users or the config paths in the env file.
 
 == Configuration
 
-The service reads `/etc/default/proton-amule-port-sync.env`.
+The service reads `/etc/default/proton-p2p-port-sync.env`.
 
-Example values:
-
-[source]
-----
-GATEWAY=10.2.0.1
-LIFETIME=60
-SLEEP_SECS=45
-
-AMULE_USER=pi
-AMULE_HOME=/home/pi
-AMULE_CONF=/home/pi/.aMule/amule.conf
-AMULE_SERVICE=amule-daemon.service
-
-VPN_IFACE=
-----
-
-Important settings:
-
-`GATEWAY`::
-ProtonVPN NAT-PMP gateway. Proton's Linux guide uses `10.2.0.1`.
-
-`LIFETIME` and `SLEEP_SECS`::
-Match Proton's documented NAT-PMP renewal pattern of a 60 second lease with a 45 second refresh loop.
+`AMULE_USER`, `TRANSMISSION_USER`::
+Required. The users the clients run as; their homes give the default config paths.
 
 `AMULE_CONF`::
-Path to the aMule configuration file containing the `[eMule]` section.
+aMule config file with the `[eMule]` section. Default: `<home of AMULE_USER>/.aMule/amule.conf`.
 
-`AMULE_SERVICE`::
-Systemd service name used to stop and start aMule after a port change.
+`TRANSMISSION_CONF`::
+Transmission `settings.json`. Default: `<home of TRANSMISSION_USER>/.config/transmission-daemon/settings.json`.
+
+`AMULE_SERVICE`, `TRANSMISSION_SERVICE`::
+Units to stop and start around a port change. Defaults: `amule-daemon.service`, `transmission-daemon.service`.
+
+`AMULE_INTERNAL_PORT`, `TRANSMISSION_INTERNAL_PORT`::
+NAT-PMP internal port index used to obtain a distinct forwarded port for each client (Proton allows up to 5 per session). Defaults: `1`, `2`.
+
+`GATEWAY`::
+ProtonVPN NAT-PMP gateway. Proton's Linux guide uses `10.2.0.1` (the default).
+
+`LIFETIME`, `SLEEP_SECS`::
+Proton's documented renewal pattern: a 60 second lease refreshed every 45 seconds (the defaults).
 
 `VPN_IFACE`::
-Optional route check such as `wg0` or `tun0`.
+Optional: only use the gateway if it is routed through this interface, such as `wg0` or `tun0`.
 
 == Enable The Service
 
@@ -160,27 +166,19 @@ Check logs with:
 
 [source,bash]
 ----
-journalctl -u proton-amule-port-sync.service -f
+journalctl -u proton-p2p-port-sync.service -f
 ----
 
-The packaging `Makefile` also provides `reload`, `disable`, `start`, `stop`, `restart`, and `uninstall` targets.
+The `Makefile` also provides `reload`, `disable`, `start`, `stop`, `restart`, `uninstall` and `uninstall-legacy` (removes an old `amule-tools` install) targets.
 
 == What The Script Does
 
-The loop:
+Every `SLEEP_SECS` seconds:
 
-. Verifies the Proton NAT-PMP gateway is reachable, optionally through a specific interface.
-. Requests a UDP mapping and a TCP mapping from Proton.
-. Confirms both mappings resolve to the same public port.
-. Writes that port to `/run/proton-amule-port-sync/current_port`.
-. Updates `Port=` and `UDPPort=` in `amule.conf` if needed.
-. Restarts the configured aMule service only when the port changed.
-
-== aMule Notes
-
-Because Proton can assign a different forwarded port on each VPN session, a static aMule listen port is not sufficient. This helper exists to bridge that gap.
-
-You should also make sure aMule is not relying on separate router-side UPnP or NAT-PMP behavior that would conflict with the Proton-assigned port.
+. Checks that the Proton NAT-PMP gateway is reachable, optionally through `VPN_IFACE`.
+. Requests UDP and TCP mappings for each client's internal port index and checks that both resolve to the same public port.
+. Writes the ports to `/run/proton-p2p-port-sync/amule_port` and `transmission_port`.
+. If a port changed, updates `Port=`/`UDPPort=` in `amule.conf` or `peer-port` in `settings.json`. A running client is stopped, updated and started again; a stopped one only gets its config updated (systemd manages the clients' lifecycle).
 
 == Troubleshooting
 
@@ -190,10 +188,9 @@ If `natpmpc -g 10.2.0.1` fails:
 * Confirm the WireGuard config was generated with `NAT-PMP (port forwarding)` enabled.
 * Confirm the VPN tunnel is actually up before starting the sync service.
 
-If the service starts but aMule is not updated:
+If the service starts but a client is not updated:
 
-* Check that `AMULE_CONF` points to the real config file.
-* Check that `AMULE_SERVICE` matches the actual unit name on the host.
-* Check that the service user has write access to the aMule config and to `/run/proton-amule-port-sync`.
+* Check that `AMULE_CONF` / `TRANSMISSION_CONF` point to the real config files, and run `sudo make install` again if you changed them (the write permissions come from the drop-in it generates).
+* Check that `AMULE_SERVICE` / `TRANSMISSION_SERVICE` match the actual unit names on the host.
 
 If you use `wg-quick`, make sure the interface name you expect matches `VPN_IFACE` if you set that extra route check.
