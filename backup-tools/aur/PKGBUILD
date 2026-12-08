@@ -56,6 +56,6 @@ package() {
     -a "mansource=${pkgname} ${pkgver}" \
     -o "$srcdir/backup-tools.7" \
     src/backup-tools.7.adoc
-  gzip -n -9 "$srcdir/backup-tools.7"
+  gzip -nf -9 "$srcdir/backup-tools.7"
   install -m0644 "$srcdir/backup-tools.7.gz" "$pkgdir/usr/share/man/man7/backup-tools.7.gz"
 }
