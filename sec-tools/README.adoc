@@ -102,7 +102,7 @@ Then, while `ssh myserver` is open, browse to http://localhost:8022/. Your user 
 The pages:
 
 `/`:: Totals, attacks per day (other attackers and research scanners), attacks by weekday and hour, top countries, networks (ASN) and user names tried, research scanners, the latest attackers and the AbuseIPDB quota left today.
-`/ips`:: Every attacking IP, filtered by country, network, kind (research scanners, blocked now, not checked yet) or prefix, and sorted by last or first attack, attacks, score or logins.
+`/ips`:: Every attacking IP: its attacks, login tries (failed logins and invalid users, from sshd; none got in), how many times sshguard blocked it (`forever`: blacklisted), its AbuseIPDB score and whether it is blocked now. Filtered by country, network, kind (research scanners, blocked now, never blocked, not checked yet) or prefix, and sorted by last or first attack, attacks, score, login tries or blocks.
 `/ip/<address>`:: One IP: location and network, its attacks per day, sshguard's log, the user names it tried, its AbuseIPDB check and what was reported.
 `/reports`:: What was reported to AbuseIPDB and what it rejected.
 

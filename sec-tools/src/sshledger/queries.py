@@ -113,6 +113,7 @@ IP_SORTS = {
     "attacks": "a.n DESC, a.last DESC",
     "score": "coalesce(c.score, -1) DESC, a.n DESC",
     "logins": "coalesce(l.n, 0) DESC, a.n DESC",
+    "blocks": "coalesce(b.forever, 0) DESC, coalesce(b.n, 0) DESC, a.n DESC",
 }
 
 
@@ -135,6 +136,8 @@ def attackers(conn, since, until, country=None, asn=None, kind=None, prefix=None
         where.append("coalesce(c.whitelisted, 0) = 0")
     elif kind == "unchecked":
         where.append("c.ip IS NULL")
+    elif kind == "neverblocked":
+        where.append("b.n IS NULL")
     if kind == "blocked":
         ips = sorted(blocked or ())
         where.append(f"a.ip IN ({','.join('?' * len(ips)) or 'NULL'})")
@@ -146,11 +149,15 @@ def attackers(conn, since, until, country=None, asn=None, kind=None, prefix=None
         "LEFT JOIN ips i USING (ip) LEFT JOIN abuse_checks c USING (ip) "
         "LEFT JOIN (SELECT ip, count(*) AS n FROM logins WHERE ts >= ? AND ts < ? GROUP BY ip) l "
         "USING (ip) "
+        # blocks of the whole history: was it ever blocked, and forever?
+        "LEFT JOIN (SELECT ip, count(*) AS n, max(block_secs IS NULL) AS forever FROM events "
+        "WHERE kind = 'block' GROUP BY ip) b USING (ip) "
         f"{cond}")
     total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
     rows = conn.execute(
         f"SELECT a.ip, a.n, a.first, a.last, i.country, i.city, i.region, i.asn, i.as_org, "
-        f"c.score, c.whitelisted, c.domain, c.isp, coalesce(l.n, 0) AS logins {base} "
+        f"c.score, c.whitelisted, c.domain, c.isp, coalesce(l.n, 0) AS logins, "
+        f"coalesce(b.n, 0) AS blocks, coalesce(b.forever, 0) AS blacklisted {base} "
         f"ORDER BY {IP_SORTS.get(sort, IP_SORTS['last'])} LIMIT ? OFFSET ?",
         [*args, limit, offset]).fetchall()
     return rows, total

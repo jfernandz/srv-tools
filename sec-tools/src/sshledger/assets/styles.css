@@ -126,6 +126,8 @@ tr:last-child td { border-bottom: 0; }
 td.n, table.num td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.t { white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.bar { width: 30%; }
+td.badges { white-space: nowrap; }
+th[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 td.org { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.ip { font: 0.92em ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; }
 table.heat td { min-width: 2.2em; }

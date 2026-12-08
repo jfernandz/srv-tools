@@ -330,10 +330,13 @@ def overview(conn, params, nonce):
     return layout("Overview", "overview", w, body, flags, "/", conn=conn, nonce=nonce)
 
 
-def table(headers, rows, opt=(), cls=""):
+def table(headers, rows, opt=(), cls="", titles=None):
     if not rows:
         return '<p class="empty">Nothing in this period.</p>'
-    head = "".join(f'<th{" class=opt" if i in opt else ""}>{esc(h)}</th>' for i, h in enumerate(headers))
+    titles = titles or {}
+    head = "".join(f'<th{" class=opt" if i in opt else ""}'
+                   f'{f" title={chr(34)}{esc(titles[i])}{chr(34)}" if i in titles else ""}>{esc(h)}</th>'
+                   for i, h in enumerate(headers))
     return (f'<div class="scroll"><table class="{cls}"><thead><tr>{head}</tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>')
 
@@ -349,11 +352,25 @@ def attackers_table(rows, flags, blocked, w):
             f'<td><span class="country" title="{esc(place)}">{flags(r["country"])}'
             f'<span class="opt">{esc(r["city"] or "")}</span></span></td>'
             f'<td class="opt org">{esc(org)}</td>'
-            f'<td class="n">{fmt_int(r["n"])}</td><td class="n opt">{fmt_int(r["logins"]) if r["logins"] else ""}</td>'
+            f'<td class="n">{fmt_int(r["n"])}</td>'
+            f'<td class="n opt">{fmt_int(r["logins"]) if r["logins"] else ""}</td>'
+            f'<td class="n">{blocks_cell(r["blocks"], r["blacklisted"])}</td>'
             f'<td class="t">{time_cell(r["last"])}</td>'
-            f'<td>{score_badge(r["score"])} {status_badges(r["ip"] in blocked, scanner)}</td></tr>')
-    return table(["IP", "Where", "Network", "Attacks", "Logins", "Last attack", "AbuseIPDB"], out,
-                 opt={2, 4})
+            f'<td class="badges">{score_badge(r["score"])} {status_badges(r["ip"] in blocked, scanner)}</td></tr>')
+    return table(["IP", "Where", "Network", "Attacks", "Login tries", "Blocked", "Last attack", "Status"],
+                 out, opt={2, 4}, titles={
+                     4: "Failed logins and invalid users sshd logged: attempts, none got in",
+                     5: "How many times sshguard blocked it (whole history); forever: blacklisted",
+                     7: "AbuseIPDB score, blocked right now, research scanner"})
+
+
+def blocks_cell(n, forever):
+    if forever:
+        return '<span title="blacklisted by sshguard: blocked for good">forever</span>'
+    if not n:
+        return '<span class="muted" title="never blocked by sshguard">never</span>'
+    return f'{fmt_int(n)}×'
+
 
 
 # --- /countries ----------------------------------------------------------
@@ -374,9 +391,9 @@ def countries(conn, params, nonce):
 # --- /ips ----------------------------------------------------------------
 
 KINDS = {"": "All", "attacker": "Not whitelisted", "scanner": "Research scanners",
-         "blocked": "Blocked now", "unchecked": "Not checked"}
+         "blocked": "Blocked now", "neverblocked": "Never blocked", "unchecked": "Not checked"}
 SORTS = {"last": "Last attack", "first": "First attack", "attacks": "Attacks",
-         "score": "Score", "logins": "Logins"}
+         "score": "Score", "logins": "Login tries", "blocks": "Blocks"}
 
 
 def ips(conn, params, nonce):
