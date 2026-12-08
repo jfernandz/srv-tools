@@ -78,6 +78,9 @@ Attach to the instance console:
 sudo -u mc tmux attach -t mc-fabric_kmz
 ----
 
+The tmux session belongs to the user the instance runs as. If a drop-in runs the
+instances as your own user (`User=<you>`), a plain `tmux attach -t mc-fabric_kmz` is enough.
+
 == Files
 
 `/usr/lib/systemd/system/mc@.service`
