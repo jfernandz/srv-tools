@@ -1,0 +1,38 @@
+# Maintainer: wyre
+# Personal package: builds from the files of this srv-tools checkout,
+# nothing is downloaded. Run makepkg from this directory.
+pkgname=p2p-tools
+_tooldir="$startdir/.."
+# from git: last p2p-tools-v<semver> tag (+ .r<N>.g<hash>), see mk/git-version.sh
+pkgver=$("$_tooldir/../mk/git-version.sh" "$_tooldir")
+pkgrel=1
+pkgdesc='Sync ProtonVPN NAT-PMP forwarded ports into aMule and Transmission'
+arch=('any')
+url='https://github.com/jfernandz/srv-tools'
+license=('GPL-3.0-or-later')
+depends=('bash' 'systemd' 'jq' 'libnatpmp' 'procps-ng' 'iproute2')
+makedepends=('git' 'make')
+optdepends=('amule: aMule port sync'
+            'transmission-cli: Transmission port sync')
+install="$pkgname.install"
+
+prepare() {
+  # the version only describes committed files: refuse to package anything else
+  if [[ -n $(git -C "$_tooldir" status --porcelain -- . ../mk) ]]; then
+    error "$pkgname/ or mk/ has uncommitted changes; commit or stash them first"
+    return 1
+  fi
+}
+
+# The files and where they go are defined once, in ../pkg/Makefile.
+_make() {
+  make -C "$_tooldir/pkg" PREFIX=/usr VERSION="$pkgver" BUILDDIR="$srcdir/build" "$@"
+}
+
+build() {
+  _make build
+}
+
+package() {
+  _make DESTDIR="$pkgdir" install
+}

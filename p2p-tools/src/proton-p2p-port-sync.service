@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=-/etc/default/proton-p2p-port-sync.env
-ExecStart=/usr/local/bin/proton-p2p-port-sync.sh
+ExecStart=@BINDIR@/proton-p2p-port-sync.sh
 Restart=always
 RestartSec=5
 

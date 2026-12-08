@@ -31,7 +31,10 @@ Systemd unit that runs the sync loop continuously.
 Example environment file, installed as `/etc/default/proton-p2p-port-sync.env`.
 
 `pkg/Makefile`::
-Installs the script, the unit, the environment file and the systemd drop-ins described below.
+`make install` installs the script and the unit; `make setup` creates the environment file and writes the systemd drop-ins described below.
+
+`aur/PKGBUILD`::
+Arch package (`makepkg -si` in `aur/`), which runs `make install`; run `sudo make -C pkg setup` afterwards.
 
 == Proton WireGuard Setup
 
@@ -97,24 +100,19 @@ The helper script in this repo automates the last step and also pushes the forwa
 
 == Install
 
-Install the dependencies first. On Debian or Raspberry Pi OS:
-
-[source,bash]
-----
-sudo apt install natpmpc jq
-----
-
-The first `make install` creates `/etc/default/proton-p2p-port-sync.env` from the example and stops, asking you to set the users aMule and Transmission run as:
+`make install` copies the script and the unit. `make setup` installs the missing dependencies (`jq`, `natpmpc`) with `apt-get` when available, creates `/etc/default/proton-p2p-port-sync.env` from the example and stops the first time, asking you to set the users aMule and Transmission run as:
 
 [source,bash]
 ----
 cd pkg
-sudo make install                                   # creates the env file, stops
+sudo make install setup                             # creates the env file, stops
 sudoedit /etc/default/proton-p2p-port-sync.env      # set AMULE_USER and TRANSMISSION_USER
-sudo make install                                   # installs everything
+sudo make setup                                     # writes the drop-ins
 ----
 
-The env file is never overwritten by later installs. Besides the script and the unit, `make install` writes three systemd drop-ins from it:
+On Arch, `makepkg -si` in `aur/` replaces `make install`; `setup` is the same.
+
+The env file is never overwritten. From it, `make setup` writes three systemd drop-ins:
 
 `/etc/systemd/system/proton-p2p-port-sync.service.d/paths.conf`::
 `ReadWritePaths=` for the aMule and Transmission config directories (the unit runs with `ProtectSystem=strict`).
@@ -125,7 +123,7 @@ Runs `transmission-daemon` as `TRANSMISSION_USER` and orders it after the sync s
 `/etc/systemd/system/amule-daemon.service.d/override.conf`::
 Orders aMule after the sync service.
 
-Run `sudo make install` again after changing the users or the config paths in the env file.
+Run `sudo make setup` again after changing the users or the config paths in the env file.
 
 == Configuration
 
@@ -169,7 +167,7 @@ Check logs with:
 journalctl -u proton-p2p-port-sync.service -f
 ----
 
-The `Makefile` also provides `reload`, `disable`, `start`, `stop`, `restart`, `uninstall` and `uninstall-legacy` (removes an old `amule-tools` install) targets.
+The `Makefile` also provides `reload`, `disable`, `start`, `stop`, `restart`, `uninstall` (also removes the drop-ins, keeps the env file) and `uninstall-legacy` (removes an old `amule-tools` install) targets.
 
 == What The Script Does
 
@@ -190,7 +188,7 @@ If `natpmpc -g 10.2.0.1` fails:
 
 If the service starts but a client is not updated:
 
-* Check that `AMULE_CONF` / `TRANSMISSION_CONF` point to the real config files, and run `sudo make install` again if you changed them (the write permissions come from the drop-in it generates).
+* Check that `AMULE_CONF` / `TRANSMISSION_CONF` point to the real config files, and run `sudo make setup` again if you changed them (the write permissions come from the drop-in it generates).
 * Check that `AMULE_SERVICE` / `TRANSMISSION_SERVICE` match the actual unit names on the host.
 
 If you use `wg-quick`, make sure the interface name you expect matches `VPN_IFACE` if you set that extra route check.

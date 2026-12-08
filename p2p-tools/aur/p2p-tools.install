@@ -1,0 +1,21 @@
+post_install() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  cat <<MSG
+
+p2p-tools installed. Configure it from the srv-tools checkout:
+
+  1. sudo make -C <srv-tools>/p2p-tools/pkg setup
+     (creates /etc/default/proton-p2p-port-sync.env; set AMULE_USER and
+     TRANSMISSION_USER in it and run setup again to write the drop-ins)
+  2. sudo systemctl enable --now proton-p2p-port-sync.service
+
+MSG
+}
+
+post_upgrade() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+post_remove() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}

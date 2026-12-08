@@ -2,7 +2,7 @@
 
 ## What this project is
 
-A collection of systemd-based service tools for a Raspberry Pi home server. Packages live under their own subdirectory and are installable via Makefile. Current tools: `p2p-tools`, `backup-tools`, `mc-srv-tools`, `sec-tools`, `health-tools` (Pi temperature/throttling monitor with Telegram alerts).
+A collection of systemd-based service tools for a Raspberry Pi home server. Packages live under their own subdirectory and are installable via Makefile (any systemd distro) or a personal Arch PKGBUILD that calls the same Makefile. Current tools: `p2p-tools`, `backup-tools`, `mc-srv-tools`, `sec-tools`, `health-tools` (Pi temperature/throttling monitor with Telegram alerts).
 
 ## p2p-tools — current state
 
@@ -23,7 +23,8 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 - `p2p-tools/src/proton-p2p-port-sync.sh` — main daemon script
 - `p2p-tools/src/proton-p2p-port-sync.service` — systemd unit
 - `p2p-tools/src/proton-p2p-port-sync.env.example` — env var reference
-- `p2p-tools/pkg/Makefile` — install target
+- `p2p-tools/pkg/Makefile` — install (files only) and setup (env file, drop-ins) targets
+- `p2p-tools/aur/PKGBUILD` — Arch package (runs `make install`; `make setup` by hand afterwards)
 
 ### Env vars (all optional, defaults shown)
 | Var | Default |
@@ -47,12 +48,10 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 - `/run/proton-p2p-port-sync/transmission_port` — last known Transmission port
 
 ### Installation
-`p2p-tools/pkg/Makefile` installs `jq` if missing and creates `/etc/default/proton-p2p-port-sync.env` from the example only if it does not exist (never overwritten). It reads `AMULE_USER`/`TRANSMISSION_USER` (required, no defaults) from that env file, refuses to install anything if they are unset or unknown, and writes systemd drop-ins: `proton-p2p-port-sync.service.d/paths.conf` (`ReadWritePaths=` for both clients' config dirs), `transmission-daemon.service.d/override.conf` (`User=`/`Group=` from `TRANSMISSION_USER`, ordered after the sync service) and `amule-daemon.service.d/override.conf` (ordering only). `uninstall-legacy` removes the old `amule-tools` install.
+`make setup` (in `p2p-tools/pkg/Makefile`) installs `jq`/`natpmpc` with apt-get if missing and creates `/etc/default/proton-p2p-port-sync.env` from the example only if it does not exist (never overwritten). It reads `AMULE_USER`/`TRANSMISSION_USER` (required, no defaults) from that env file, refuses to write anything else if they are unset or unknown, and writes systemd drop-ins: `proton-p2p-port-sync.service.d/paths.conf` (`ReadWritePaths=` for both clients' config dirs), `transmission-daemon.service.d/override.conf` (`User=`/`Group=` from `TRANSMISSION_USER`, ordered after the sync service) and `amule-daemon.service.d/override.conf` (ordering only). `uninstall-legacy` removes the old `amule-tools` install.
 
-Redeploying on the Pi after this change: the existing env file (copied from the old example) has `AMULE_USER=pi` but no `TRANSMISSION_USER`, so the first `sudo make install` stops and asks for it; add `TRANSMISSION_USER=pi` and run it again.
+Redeploying on the Pi after this change: the existing env file (copied from the old example) has `AMULE_USER=pi` but no `TRANSMISSION_USER`, so `sudo make install setup` stops at setup and asks for it; add `TRANSMISSION_USER=pi` and run `sudo make setup` again.
 
-### Open questions
-- No AUR package exists for `p2p-tools` yet (unlike `backup-tools` and `mc-srv-tools`, which have one under `aur/`).
 
 ## sec-tools — current state
 
