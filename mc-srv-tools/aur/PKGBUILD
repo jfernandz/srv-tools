@@ -1,26 +1,20 @@
 # Maintainer: wyre
+# Personal package: builds from the files of this srv-tools checkout,
+# nothing is downloaded. Run makepkg from this directory, on the commit
+# you want to package (normally the <pkgname>-v<pkgver> tag).
 pkgname=mc-srv-tools
 pkgver=0.3.0
 pkgrel=1
 pkgdesc='Templated systemd + tmux Minecraft server manager'
 arch=('any')
-url='https://github.com/jfernandz/mcsrvmanager'
+url='https://github.com/jfernandz/srv-tools'
 license=('custom')
 depends=('bash' 'systemd' 'tmux' 'java-runtime-headless')
 makedepends=('asciidoctor')
 install="$pkgname.install"
 
-_repo_url='https://github.com/jfernandz/mcsrvmanager'
-_repo_name='srv-tools'
-_pkg_subdir='mc-srv-tools'
-
-source=(
-  "${pkgname}-${pkgver}.tar.gz::${_repo_url}/archive/refs/tags/${pkgname}-v${pkgver}.tar.gz"
-)
-sha256sums=('b0ae8b82625ba27fe7e4356a06232007c5286e56767a7061f4fd28b1990d7f68')
-
 package() {
-  cd "$srcdir/${_repo_name}-${pkgname}-v${pkgver}/${_pkg_subdir}"
+  cd "$startdir/.."
 
   install -d "$pkgdir/usr/bin"
   install -d "$pkgdir/usr/lib/systemd/system"
