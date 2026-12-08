@@ -4,8 +4,12 @@
 # file:
 #
 #   TOOL        := health-tools                     # the tool's directory name
-#   SCRIPTS     := rpi-temp-monitor.sh              # -> $(BINDIR), 0755
-#   UNITS       := rpi-temp-monitor.service ...     # -> $(UNITDIR), @BINDIR@ filled in
+#   SCRIPTS     := rpi-temp-monitor.sh              # -> $(BINDIR), 0755, @BINDIR@ and
+#                                                   #    @PKGDATADIR@ filled in; a script in a
+#                                                   #    subdirectory (bin/foo) installs as foo
+#   UNITS       := rpi-temp-monitor.service ...     # -> $(UNITDIR), the same filled in
+#   PKGDATA     := mylib/__init__.py ...            # -> $(PKGDATADIR)/<same path>, 0644
+#                                                   #    (code and assets the scripts load)
 #   MAIN_UNIT   := rpi-temp-monitor.timer           # for enable/disable/start/stop/restart
 #   EXAMPLES    := rpi-temp-monitor.env.example     # -> $(DOCDIR)/examples
 #   MANPAGES    := <name>.<section>.adoc            # built with asciidoctor
@@ -29,6 +33,7 @@ BINDIR        ?= $(PREFIX)/bin
 DATADIR       ?= $(PREFIX)/share
 MANDIR        ?= $(DATADIR)/man
 DOCDIR        ?= $(DATADIR)/doc/$(TOOL)
+PKGDATADIR    ?= $(DATADIR)/$(TOOL)
 COMPLETIONDIR ?= $(DATADIR)/bash-completion/completions
 SYSCONFDIR    ?= /etc
 ENV_DIR       ?= $(SYSCONFDIR)/default
@@ -52,17 +57,24 @@ HAVE_ASCIIDOCTOR := $(shell command -v asciidoctor 2>/dev/null)
 ifneq ($(HAVE_ASCIIDOCTOR),)
 MAN_GZ := $(patsubst %.adoc,$(BUILDDIR)/%.gz,$(MANPAGES))
 endif
-BUILT_UNITS := $(addprefix $(BUILDDIR)/units/,$(UNITS))
+BUILT_UNITS   := $(addprefix $(BUILDDIR)/units/,$(UNITS))
+BUILT_SCRIPTS := $(addprefix $(BUILDDIR)/bin/,$(SCRIPTS))
 
 .PHONY: all build install uninstall reload setup
 .DEFAULT_GOAL := all
 
 all: build
-build: $(BUILT_UNITS) $(MAN_GZ)
+build: $(BUILT_UNITS) $(BUILT_SCRIPTS) $(MAN_GZ)
+
+SUBST = sed -e 's|@BINDIR@|$(BINDIR)|g' -e 's|@PKGDATADIR@|$(PKGDATADIR)|g'
 
 $(BUILDDIR)/units/%: $(SRC_DIR)/%
 	@mkdir -p $(@D)
-	sed 's|@BINDIR@|$(BINDIR)|g' $< > $@
+	$(SUBST) $< > $@
+
+$(BUILDDIR)/bin/%: $(SRC_DIR)/%
+	@mkdir -p $(@D)
+	$(SUBST) $< > $@
 
 $(BUILDDIR)/%.gz: $(SRC_DIR)/%.adoc
 	@mkdir -p $(@D)
@@ -70,7 +82,7 @@ $(BUILDDIR)/%.gz: $(SRC_DIR)/%.adoc
 	gzip -nf -9 $(BUILDDIR)/$*
 
 # Installed paths, for install and uninstall alike.
-inst_scripts     = $(addprefix $(DESTDIR)$(BINDIR)/,$(SCRIPTS))
+inst_scripts     = $(addprefix $(DESTDIR)$(BINDIR)/,$(notdir $(SCRIPTS)))
 inst_units       = $(addprefix $(DESTDIR)$(UNITDIR)/,$(UNITS))
 inst_examples    = $(addprefix $(DESTDIR)$(DOCDIR)/examples/,$(EXAMPLES))
 inst_man         = $(foreach m,$(MANPAGES:.adoc=),$(DESTDIR)$(MANDIR)/man$(subst .,,$(suffix $(m)))/$(m).gz)
@@ -80,7 +92,8 @@ inst_tmpfiles    = $(addprefix $(DESTDIR)$(TMPFILESDIR)/,$(TMPFILES:.tmpfiles=.c
 
 install: build
 	@set -e; \
-	for f in $(SCRIPTS); do install -Dvm 0755 "$(SRC_DIR)/$$f" "$(DESTDIR)$(BINDIR)/$$f"; done; \
+	for f in $(SCRIPTS); do install -Dvm 0755 "$(BUILDDIR)/bin/$$f" "$(DESTDIR)$(BINDIR)/$${f##*/}"; done; \
+	for f in $(PKGDATA); do install -Dvm 0644 "$(SRC_DIR)/$$f" "$(DESTDIR)$(PKGDATADIR)/$$f"; done; \
 	for f in $(UNITS); do install -Dvm 0644 "$(BUILDDIR)/units/$$f" "$(DESTDIR)$(UNITDIR)/$$f"; done; \
 	for f in $(EXAMPLES); do install -Dvm 0644 "$(SRC_DIR)/$$f" "$(DESTDIR)$(DOCDIR)/examples/$$f"; done; \
 	for f in $(COMPLETIONS); do install -Dvm 0644 "$(SRC_DIR)/$$f" "$(DESTDIR)$(COMPLETIONDIR)/$${f%.bash-completion}"; done; \
@@ -103,6 +116,9 @@ uninstall:
 	rm -f $(inst_scripts) $(inst_units) $(inst_examples) $(inst_man) \
 		$(inst_completions) $(inst_sysusers) $(inst_tmpfiles)
 	-rmdir "$(DESTDIR)$(DOCDIR)/examples" "$(DESTDIR)$(DOCDIR)" 2>/dev/null
+ifneq ($(PKGDATA),)
+	rm -rf "$(DESTDIR)$(PKGDATADIR)"
+endif
 
 reload:
 	systemctl daemon-reload
