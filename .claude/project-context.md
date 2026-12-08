@@ -31,11 +31,11 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 | `GATEWAY` | `10.2.0.1` |
 | `LIFETIME` | `60` |
 | `SLEEP_SECS` | `45` |
-| `AMULE_USER` | `pi` |
-| `AMULE_CONF` | `/home/pi/.aMule/amule.conf` |
+| `AMULE_USER` | *(required)* |
+| `AMULE_CONF` | `<home of AMULE_USER>/.aMule/amule.conf` |
 | `AMULE_SERVICE` | `amule-daemon.service` |
 | `AMULE_INTERNAL_PORT` | `1` |
-| `TRANSMISSION_USER` | `pi` |
+| `TRANSMISSION_USER` | *(required)* |
 | `TRANSMISSION_CONF` | `<home of TRANSMISSION_USER>/.config/transmission-daemon/settings.json` |
 | `TRANSMISSION_SERVICE` | `transmission-daemon.service` |
 | `TRANSMISSION_INTERNAL_PORT` | `2` |
@@ -47,10 +47,11 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 - `/run/proton-p2p-port-sync/transmission_port` — last known Transmission port
 
 ### Installation
-`p2p-tools/pkg/Makefile` installs `jq` if missing and writes systemd drop-in overrides for `amule-daemon.service` and `transmission-daemon.service` (`User=`/`Group=` from `TRANSMISSION_USER`, ordered after the sync service). `uninstall-legacy` removes the old `amule-tools` install.
+`p2p-tools/pkg/Makefile` installs `jq` if missing and creates `/etc/default/proton-p2p-port-sync.env` from the example only if it does not exist (never overwritten). It reads `AMULE_USER`/`TRANSMISSION_USER` (required, no defaults) from that env file, refuses to install anything if they are unset or unknown, and writes systemd drop-ins: `proton-p2p-port-sync.service.d/paths.conf` (`ReadWritePaths=` for both clients' config dirs), `transmission-daemon.service.d/override.conf` (`User=`/`Group=` from `TRANSMISSION_USER`, ordered after the sync service) and `amule-daemon.service.d/override.conf` (ordering only). `uninstall-legacy` removes the old `amule-tools` install.
+
+Redeploying on the Pi after this change: the existing env file (copied from the old example) has `AMULE_USER=pi` but no `TRANSMISSION_USER`, so the first `sudo make install` stops and asks for it; add `TRANSMISSION_USER=pi` and run it again.
 
 ### Open questions
-- `README.adoc` does not mention Transmission yet.
 - No AUR package exists for `p2p-tools` yet (unlike `backup-tools` and `mc-srv-tools`, which have one under `aur/`).
 
 ## sec-tools — current state
