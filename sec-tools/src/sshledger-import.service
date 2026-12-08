@@ -1,0 +1,44 @@
+[Unit]
+Description=Import the sshguard and sshd journal into the sshledger database
+
+[Service]
+Type=oneshot
+ExecStart=@BINDIR@/sshledger import
+Nice=10
+
+User=sshledger
+Group=sshledger
+# the database in /var/lib/sshledger (STATE_DIRECTORY), readable by the
+# sshledger group; the DB-IP databases in /var/cache/sshledger/dbip
+# (CACHE_DIRECTORY)
+StateDirectory=sshledger
+StateDirectoryMode=0750
+CacheDirectory=sshledger
+CacheDirectoryMode=0700
+UMask=0027
+# to read the sshguard and sshd journal
+SupplementaryGroups=systemd-journal
+# reads the journal and writes a file: no network at all
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+NoNewPrivileges=yes

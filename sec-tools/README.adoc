@@ -1,74 +1,139 @@
 = sec-tools: who attacks this host, and reporting them
 
-`locate-attackers.py` reads the `sshguard.service` journal and works in three ways:
+`sshledger` keeps the history of the SSH attacks `sshguard` blocks in an SQLite database, so it outlives the journal's rotation, and reports the attackers to https://www.abuseipdb.com[AbuseIPDB].
 
-report (default):: Per attacking IP: country, city, region and ASN (offline, DB-IP Lite), attack timestamps, blocks and unblocks, and whether it is blocked now; then the top countries.
-`--check`:: Also looks every IP up in https://www.abuseipdb.com[AbuseIPDB]: abuse confidence score, reports, and whether it is a research scanner AbuseIPDB whitelists (Palo Alto, Infrawatch, Censys, ...). The report then lists the scanners too.
-`--report`:: Reports the attacks of the last days that were not reported yet to AbuseIPDB (categories Brute-Force and SSH). A dry run unless `--send` or `ABUSEIPDB_SEND=yes`. `abuseipdb-report.timer` runs it once a day.
+Timers fill the database (`/var/lib/sshledger/attacks.db`):
+
+`sshledger-import.timer`:: Every 10 minutes, imports what is new in the journal: sshguard's attacks, blocks and unblocks (and its restarts, which lift the temporary blocks), and the user names tried in sshd (`Invalid user ...`, and failed attempts on existing accounts such as `root`). Each IP is located offline, with its city, coordinates and ASN.
+`sshledger-geoip.timer`:: Keeps the https://db-ip.com/db/lite.php[DB-IP Lite] databases up to date (downloads monthly) and locates every IP again with a newer one.
+`sshledger-abuseipdb.timer`:: Once a day, reports the new attacks to AbuseIPDB (see <<reporting>>).
+
+`sshledger show` prints a report from the database. Per attacking IP, it shows:
+
+* country, city, region and ASN;
+* the attack timestamps, blocks and unblocks, and whether the IP is blocked now;
+* the user names tried.
+
+Then come the top users tried and the top countries. With `--check` it adds AbuseIPDB data.
 
 == Install
 
-On Arch, `makepkg -si` in `aur/`. Anywhere else, from `pkg/`:
+On Arch, `makepkg -si` in `aur/`: the package also creates the `sshledger` user and `/etc/default/sshledger-abuseipdb.env` (mode 0600; pacman keeps it once edited), so there is nothing else to set up. Anywhere else, from `pkg/`:
 
 [source,bash]
 ----
 sudo make install setup
 ----
 
-`install` copies the script and the units (`/usr/local/bin`, `/etc/systemd/system`; `/usr/bin` and `/usr/lib/systemd/system` in the package). `setup` installs `python3-maxminddb` with `apt-get` if it is missing and creates `/etc/default/abuseipdb-report.env` (mode 0600, never overwritten); on Arch run `sudo make -C pkg setup` from the checkout. Nothing is reported until you say so (see <<daily-reports>>).
+`install` copies the files:
 
-Requirements: Python 3 and `journalctl`; the `maxminddb` module (Arch `python-maxminddb`, Debian `python3-maxminddb`) for the geolocated report.
+* `sshledger` to `/usr/local/bin`, or to `/usr/bin` in the package;
+* its Python package to `/usr/local/share/sec-tools/sshledger`, or `/usr/share/sec-tools/sshledger`;
+* the units to `/etc/systemd/system`, or `/usr/lib/systemd/system`.
+
+`setup` does the rest:
+
+* creates the `sshledger` system user (sysusers);
+* installs `python3-maxminddb` with `apt-get` if it is missing;
+* creates `/etc/default/sshledger-abuseipdb.env` (mode 0600, never overwritten).
+
+Nothing runs until you enable it:
+
+[source,bash]
+----
+sudo systemctl start sshledger-geoip.service     # first download of DB-IP (~130 MB)
+sudo make -C pkg enable                         # import and geoip timers
+sudo gpasswd -a "$USER" sshledger                # to read the database; log in again
+----
+
+Requirements: Python 3 with `sqlite3`, `journalctl`, and the `maxminddb` module (Arch `python-maxminddb`, Debian `python3-maxminddb`).
 
 == Usage
 
 [source,bash]
 ----
-locate-attackers.py                       # whole journal
-locate-attackers.py --since -7d           # any value journalctl --since accepts
-locate-attackers.py --check > report.txt
-locate-attackers.py --report              # dry run: what would be reported
-locate-attackers.py --report --send       # report them
+sshledger show                             # whole history
+sshledger show --since -7d                 # also 2026-12-01, '2026-12-01 18:00', today, yesterday, -12h
+sshledger show --check > report.txt
 ----
 
-Reading the system journal needs root or the `systemd-journal` (or `adm`) group.
+`show` only reads the database: members of the `sshledger` group can run it. The other commands write the database and run as the `sshledger` user from the units:
 
-Geolocation:: Offline, against the https://db-ip.com/db/lite.php[DB-IP Lite] city and ASN databases (CC BY 4.0, monthly), kept in `$GEOIP_DB_DIR` (default `~/.local/share/dbip`, ~130 MB) and downloaded again when older than 30 days.
+* `import` reads the journal;
+* `update-geoip` refreshes DB-IP;
+* `report` reports to AbuseIPDB.
 
-AbuseIPDB key:: From `$ABUSEIPDB_API_KEY`, or by hand from `~/.config/srv-tools/abuseipdb.key` (mode 0600). Never commit it.
+`show --check` checks the IPs whose AbuseIPDB data is older than 7 days. Without write access it shows what the database has and checks nothing.
 
-Check cache:: `--check` answers are cached in `~/.cache/srv-tools/abuseipdb-check.json` (`$CACHE_DIRECTORY` under systemd): 7 days, 30 for whitelisted scanners. Uncached IPs are checked most recent attacker first; when the daily quota runs out the rest stay unchecked until a later run.
+`--db FILE` (or `$SSHLEDGER_DB`) works on another database, e.g. one of your own on a machine without the units. The steps are the same: `update-geoip`, `import`, then `show`. Reading the journal needs root or the `systemd-journal` (or `adm`) group.
 
-== Reporting
+Geolocation:: Offline, against the DB-IP Lite city and ASN databases (CC BY 4.0, monthly), downloaded to `/var/cache/sshledger/dbip` by the units (`$GEOIP_DB_DIR`, by hand `~/.local/share/dbip`). Each IP is located when it is first seen and again when a newer database arrives.
 
-`--report` looks at the attacks of the last `--days` days (default 7, or `ABUSEIPDB_REPORT_DAYS`) and, per IP, at the attacks newer than the last one already reported. It skips:
+AbuseIPDB key:: From `$ABUSEIPDB_API_KEY` (the units read it from the env file), or by hand from `~/.config/srv-tools/abuseipdb.key` (mode 0600). Never commit it.
 
-* private and other non-global addresses: AbuseIPDB accepts reports for them, so the script has to filter them;
-* research scanners AbuseIPDB whitelists (checked first, from the cache when possible);
-* IPs not checked yet because the check quota ran out: they go in the next run.
+AbuseIPDB checks:: Kept in the database for 7 days, 30 for whitelisted research scanners. Uncached IPs are checked most recent attacker first; when the daily quota runs out the rest stay unchecked until a later run.
 
-Each report carries categories 18 (Brute-Force) and 22 (SSH), the time of the last attack and a comment such as `sshguard: 4 SSH attacks between 2026-12-08T10:01:02Z and 2026-12-08T10:07:00Z`; nothing else (no host names, no log lines: reports are public).
+=== Coming from sec-tools 0.2
 
-What was reported is kept in `~/.local/state/srv-tools/abuseipdb-reported.json` (`$STATE_DIRECTORY` under systemd: `/var/lib/sec-tools`), so an attack is never reported twice. A report AbuseIPDB rejects (HTTP 422, e.g. the same IP within 15 minutes) counts as handled; network and server errors are retried in the next run and make the run fail.
-
-Quotas (free plan, measured):: `/check` 1,000 a day and `/report` 1,000 a day, counted separately; both reset at 00:00 UTC. The script reads the `X-RateLimit-Remaining` headers and prints what is left; on HTTP 429 it stops and leaves the rest for the next run.
-
-[[daily-reports]]
-== Daily reports (systemd)
-
-`abuseipdb-report.service` runs `locate-attackers.py --report` as a dynamic user in the `systemd-journal` group, with its state in `/var/lib/sec-tools` and its check cache in `/var/cache/sec-tools`. `abuseipdb-report.timer` starts it every day at 02:00 (plus up to one hour), after AbuseIPDB's quotas reset.
+0.2 had `locate-attackers.py` instead of `sshledger`, and kept the checks and the report state in JSON files. Import them once, so the checks are not spent again:
 
 [source,bash]
 ----
-sudoedit /etc/default/abuseipdb-report.env     # ABUSEIPDB_API_KEY=...
-sudo make -C pkg run                           # dry run now, shows the journal
-sudoedit /etc/default/abuseipdb-report.env     # ABUSEIPDB_SEND=yes
-sudo make -C pkg enable                        # daily timer
+sudo -u sshledger sshledger import-json - < ~/.cache/srv-tools/abuseipdb-check.json
+sudo -u sshledger sshledger import-json - < ~/.local/state/srv-tools/abuseipdb-reported.json
 ----
 
-`make` also provides `disable`, `start`, `stop`, `uninstall` (keeps the env file and `/var/lib/sec-tools`) and `reload`.
+[[reporting]]
+== Reporting
+
+`sshledger report` imports nothing by itself (the unit runs `import` first). It looks at the attacks of the last `--days` days (default 7, or `ABUSEIPDB_REPORT_DAYS`) and, per IP, at the attacks newer than the last one already reported. It skips:
+
+* private and other non-global addresses: AbuseIPDB accepts reports for them, so `sshledger` has to filter them;
+* research scanners AbuseIPDB whitelists (checked first, from the database when possible);
+* IPs not checked yet because the check quota ran out: they go in the next run.
+
+Each report carries categories 18 (Brute-Force) and 22 (SSH), the time of the last attack and a comment such as `sshguard: 4 SSH attacks between 2026-12-08T10:01:02Z and 2026-12-08T10:07:00Z`. Nothing else goes in: no host names and no log lines, because reports are public. It is a dry run unless `--send` or `ABUSEIPDB_SEND=yes`.
+
+Every report sent is kept in the database: when, which attacks, and the score AbuseIPDB answered. An attack is never reported twice. A report AbuseIPDB rejects (HTTP 422, e.g. the same IP within 15 minutes) counts as handled. Network and server errors are retried in the next run and make the run fail.
+
+Quotas (free plan, measured):: `/check` 1,000 a day and `/report` 1,000 a day, counted separately; both reset at 00:00 UTC. `sshledger` keeps the `X-RateLimit-*` headers in the database and prints what is left. On HTTP 429 it stops and leaves the rest for the next run.
+
+=== Daily reports (systemd)
+
+`sshledger-abuseipdb.service` runs `sshledger import` and `sshledger report` as `sshledger`, with the key and settings from the env file. `sshledger-abuseipdb.timer` starts it every day at 02:00 (plus up to one hour), after AbuseIPDB's quotas reset.
+
+[source,bash]
+----
+sudoedit /etc/default/sshledger-abuseipdb.env   # ABUSEIPDB_API_KEY=...
+sudo make -C pkg run                           # dry run now, shows the journal
+sudoedit /etc/default/sshledger-abuseipdb.env   # ABUSEIPDB_SEND=yes
+sudo systemctl enable --now sshledger-abuseipdb.timer
+----
+
+`make` also provides `disable`, `start`, `stop` (for the import and geoip timers), `uninstall` (keeps the env file, the database, `/var/cache/sshledger` and the user) and `reload`.
+
+== Database
+
+One file, `/var/lib/sshledger/attacks.db` (mode 0640, group `sshledger`). Its schema is at the top of `src/sshledger/db.py`:
+
+`events`:: sshguard's attacks, blocks, unblocks, starts and stops.
+`logins`:: User names tried.
+`ips`:: Location and ASN of each IP.
+`abuse_checks`:: The last AbuseIPDB answer per IP.
+`reports`:: What was reported.
+`quota`:: AbuseIPDB's remaining quota.
+`meta`:: Among other things, the journal cursors.
+
+The importer remembers a cursor per source, so each run reads only what is new. Reading an entry twice is harmless. Back it up with `sqlite3 attacks.db .backup` (or stop the timers), not with a plain copy while it is being written.
 
 == Files
 
-`src/locate-attackers.py`:: The script.
-`src/abuseipdb-report.service`, `src/abuseipdb-report.timer`:: Daily reporting.
-`src/abuseipdb-report.env.example`:: Its settings, installed as `/etc/default/abuseipdb-report.env`.
+`src/bin/sshledger`:: The command; its code is the `sshledger` package in `src/sshledger/`.
+`src/sshledger-import.{service,timer}`, `src/sshledger-geoip.{service,timer}`:: The history.
+`src/sshledger-abuseipdb.{service,timer}`:: Daily reporting.
+`src/sshledger-abuseipdb.env.example`:: Its settings, installed as `/etc/default/sshledger-abuseipdb.env`.
+`src/sshledger.sysusers`:: The `sshledger` user.
+
+== Credits
+
+IP geolocation by https://db-ip.com[DB-IP] (DB-IP Lite, licensed under https://creativecommons.org/licenses/by/4.0/[CC BY 4.0]); the databases are downloaded at run time, not shipped.

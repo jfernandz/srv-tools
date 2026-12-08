@@ -1,0 +1,3 @@
+# Owns the attack database (/var/lib/sshledger) and runs the sshledger units.
+# Members of the group can read the database (sshledger show, the web page).
+u sshledger - "sshledger SSH attack history (sec-tools)" /var/lib/sshledger

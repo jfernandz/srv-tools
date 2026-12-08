@@ -2,15 +2,15 @@ post_install() {
   systemctl daemon-reload >/dev/null 2>&1 || true
   cat <<MSG
 
-sec-tools installed. locate-attackers.py works right away. To report the
-attackers to AbuseIPDB once a day:
+sec-tools installed. sshledger keeps the attack history in /var/lib/sshledger
+with timers that are not enabled yet:
 
-  1. sudo make -C <srv-tools>/sec-tools/pkg setup
-     (creates /etc/default/abuseipdb-report.env, mode 0600: put the API
-     key in it)
-  2. sudo systemctl start abuseipdb-report.service   (dry run: check the
-     journal), then set ABUSEIPDB_SEND=yes in the env file
-  3. sudo systemctl enable --now abuseipdb-report.timer
+  1. sudo systemctl start sshledger-geoip.service    (DB-IP databases)
+     sudo systemctl enable --now sshledger-import.timer sshledger-geoip.timer
+  2. sudo gpasswd -a <you> sshledger   (to run sshledger show; log in again)
+  3. AbuseIPDB: put the key in /etc/default/sshledger-abuseipdb.env, check a
+     dry run with sudo systemctl start sshledger-abuseipdb.service, set
+     ABUSEIPDB_SEND=yes, then sudo systemctl enable --now sshledger-abuseipdb.timer
 
 MSG
 }

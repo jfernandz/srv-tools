@@ -6,16 +6,24 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 # API key and settings; dry run unless ABUSEIPDB_SEND=yes
-EnvironmentFile=/etc/default/abuseipdb-report.env
-ExecStart=@BINDIR@/locate-attackers.py --report
+EnvironmentFile=/etc/default/sshledger-abuseipdb.env
+# import first, so the report covers everything up to now
+ExecStart=@BINDIR@/sshledger import
+ExecStart=@BINDIR@/sshledger report
 
-DynamicUser=yes
-# to read the sshguard journal
+User=sshledger
+Group=sshledger
+# the database in /var/lib/sshledger (STATE_DIRECTORY), readable by the
+# sshledger group; the DB-IP databases in /var/cache/sshledger/dbip
+# (CACHE_DIRECTORY)
+StateDirectory=sshledger
+StateDirectoryMode=0750
+CacheDirectory=sshledger
+CacheDirectoryMode=0700
+UMask=0027
+# to read the sshguard and sshd journal
 SupplementaryGroups=systemd-journal
-# what was reported (/var/lib/sec-tools) and the AbuseIPDB check cache
-# (/var/cache/sec-tools), exported as STATE_DIRECTORY / CACHE_DIRECTORY
-StateDirectory=sec-tools
-CacheDirectory=sec-tools
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 ProtectSystem=strict
 ProtectHome=yes
@@ -28,7 +36,6 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
@@ -37,4 +44,4 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 CapabilityBoundingSet=
-UMask=0077
+NoNewPrivileges=yes

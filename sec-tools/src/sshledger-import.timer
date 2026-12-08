@@ -1,0 +1,9 @@
+[Unit]
+Description=Import the sshguard and sshd journal into the sshledger database every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

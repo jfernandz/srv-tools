@@ -6,7 +6,7 @@ _tooldir="$startdir/.."
 # from git: last sec-tools-v<semver> tag (+ .r<N>.g<hash>), see mk/git-version.sh
 pkgver=$("$_tooldir/../mk/git-version.sh" "$_tooldir")
 pkgrel=1
-pkgdesc='Report the attackers seen by sshguard: offline geolocation, AbuseIPDB check and reporting'
+pkgdesc='History of the attackers seen by sshguard (SQLite): offline geolocation, user names tried, AbuseIPDB check and reporting'
 arch=('any')
 url='https://github.com/jfernandz/srv-tools'
 license=('GPL-3.0-or-later')
@@ -14,6 +14,8 @@ depends=('python' 'python-maxminddb' 'systemd')
 makedepends=('git' 'make')
 optdepends=('sshguard: the attacks it reads')
 install="$pkgname.install"
+# the AbuseIPDB key goes here: pacman never overwrites it once edited
+backup=('etc/default/sshledger-abuseipdb.env')
 
 prepare() {
   # the version only describes committed files: refuse to package anything else
@@ -34,4 +36,7 @@ build() {
 
 package() {
   _make DESTDIR="$pkgdir" install
+  # what `make setup` does by hand; the user comes from sysusers.d
+  install -Dm600 "$_tooldir/src/sshledger-abuseipdb.env.example" \
+    "$pkgdir/etc/default/sshledger-abuseipdb.env"
 }

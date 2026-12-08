@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the DB-IP Lite databases of sshledger when they are a month old
+
+[Timer]
+# a daily look; the download happens once a month
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
