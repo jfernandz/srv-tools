@@ -35,13 +35,15 @@ if tmux has-session -t "$MC_TMUX_SESSION" 2>/dev/null; then
   exit 0
 fi
 
-printf -v LAUNCH_CMD 'cd %q && exec %q -Xmx%s -Xms%s -jar %q nogui' \
-  "$MC_SERVER_DIR" "$MC_JAVA_BIN" "$MC_XMX" "$MC_XMS" "$MC_JAR_NAME"
+# The server command is given to tmux as separate arguments, so tmux runs it
+# directly instead of through the user's login shell: the mc system user's
+# shell is nologin. -c sets the working directory.
+LAUNCH_CMD=("$MC_JAVA_BIN" "-Xmx$MC_XMX" "-Xms$MC_XMS" -jar "$MC_JAR_NAME" nogui)
 
 # remain-on-exit keeps the pane around if the server dies during startup, so
 # its last output can be copied to the journal. It is set in the same tmux
 # invocation as new-session, before the server can possibly exit.
-tmux new-session -d -s "$MC_TMUX_SESSION" "$LAUNCH_CMD" \; \
+tmux new-session -d -s "$MC_TMUX_SESSION" -c "$MC_SERVER_DIR" -- "${LAUNCH_CMD[@]}" \; \
   set-option -w -t "$MC_TMUX_SESSION" remain-on-exit on
 
 # If the process exits immediately (bad path, bad jar, EULA, Java version,
