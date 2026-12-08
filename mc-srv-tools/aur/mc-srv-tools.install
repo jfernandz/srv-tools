@@ -24,8 +24,9 @@ MSG
 
 post_upgrade() {
   systemctl daemon-reload >/dev/null 2>&1 || true
-  # mc@.service used to run as a hard-coded user; it now runs as "mc"
-  if ! grep -qs '^User=' /etc/systemd/system/mc@.service.d/*.conf; then
+  # before 0.4.0, mc@.service ran as a hard-coded user; it now runs as "mc"
+  if [ "$(vercmp "$2" 0.4.0)" -lt 0 ] &&
+     ! grep -qs '^User=' /etc/systemd/system/mc@.service.d/*.conf; then
     cat <<MSG
 
 mc-srv-tools: mc@ instances now run as the "mc" system user. If your

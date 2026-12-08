@@ -53,6 +53,22 @@ EOF
 
 unit() { printf 'mc@%s.service' "$1"; }
 
+# Why DIR (which -d says is not there) cannot be seen: "missing", or
+# "no access" when an existing parent cannot be entered, e.g. /var/lib/mc
+# (2770 mc:mc) from a session that does not have the mc group yet.
+dir_problem() {
+  local p="$1"
+  while [[ "$p" == */* ]]; do
+    p="${p%/*}"
+    [[ -n "$p" ]] || break
+    if [[ -d "$p" ]]; then
+      if [[ -x "$p" ]]; then echo missing; else echo "no access to $p"; fi
+      return
+    fi
+  done
+  echo missing
+}
+
 # Print the value of VAR for an instance, as mc-tmux-start.sh would see it.
 env_get() {
   local inst="$1" var="$2" default="${3-}"
@@ -124,7 +140,7 @@ cmd_list() {
     local dir
     if [[ -e "$ENV_DIR/$inst.env" ]]; then
       dir="$(env_get "$inst" MC_SERVER_DIR)"
-      [[ -d "$dir" ]] || dir="$dir (missing)"
+      [[ -d "$dir" ]] || dir="$dir ($(dir_problem "$dir"))"
     else
       dir="(no $ENV_DIR/$inst.env)"
     fi
