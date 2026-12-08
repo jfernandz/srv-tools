@@ -13,8 +13,9 @@ MC_USER=mc     # created by the package (sysusers.d)
 MC_GROUP=mc
 SUDOERS_FILE="${MCCTL_SUDOERS_FILE:-/etc/sudoers.d/mc}"
 SUDOERS_RULE="%$MC_GROUP ALL=($MC_USER) NOPASSWD: /usr/bin/tmux"
+POLKIT_FILE="${MCCTL_POLKIT_FILE:-/etc/polkit-1/rules.d/50-mc.rules}"
 COMMANDS=(list status console send log start stop restart enable disable create remove
-          fix-perms sudoers help)
+          fix-perms sudoers polkit help)
 
 die() { echo "mcctl: $*" >&2; exit 1; }
 
@@ -44,6 +45,9 @@ Usage: mcctl [<instance> | <command> ...]
   sudoers [status|enable|disable]
                                  let the mc group run console/send without a
                                  password (/etc/sudoers.d/mc, checked with visudo)
+  polkit [status|enable|disable]
+                                 let the mc group start/stop/restart the instances
+                                 without a password (/etc/polkit-1/rules.d/50-mc.rules)
 EOF
 }
 
@@ -326,6 +330,64 @@ cmd_sudoers() {
   esac
 }
 
+polkit_rule() {
+  cat <<EOF
+// Written by mcctl polkit enable: members of $MC_GROUP may start, stop and
+// restart mc@<instance>.service without a password. enable/disable are not
+// covered: polkit does not tell which unit files they change.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.isInGroup("$MC_GROUP") &&
+        /^mc@[A-Za-z0-9_-]+\.service\$/.test(action.lookup("unit"))) {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart")
+            return polkit.Result.YES;
+    }
+});
+EOF
+}
+
+cmd_polkit() {
+  local action="${1-status}" dir="${POLKIT_FILE%/*}"
+  case "$action" in
+    status)
+      if [[ -r "$dir" ]]; then
+        if [[ -e "$POLKIT_FILE" ]]; then
+          echo "enabled: $POLKIT_FILE"
+        else
+          echo "disabled: members of $MC_GROUP need their password for start/stop/restart"
+        fi
+      else
+        # polkit only lets root ask about a specific unit, so this can't be tested
+        echo "unknown: $dir is not readable by $(id -un) (check with: sudo mcctl polkit)"
+      fi
+      ;;
+    enable)
+      need_root "polkit enable"
+      [[ -d "$dir" ]] || die "$dir not found: is polkit installed?"
+      local tmp since
+      tmp="$(mktemp)"
+      trap "rm -f -- '$tmp'" EXIT
+      polkit_rule > "$tmp"
+      since="$(date '+%F %T')"
+      install -m 0644 -o root -g root "$tmp" "$POLKIT_FILE"
+      echo "Enabled: $POLKIT_FILE"
+      # polkitd reloads rules on its own; a broken file is only logged
+      sleep 2
+      if journalctl -q --no-pager --since "$since" -u polkit.service 2>/dev/null |
+          grep -F "${POLKIT_FILE##*/}"; then
+        echo "mcctl: polkit reported the lines above while loading the rule" >&2
+      fi
+      ;;
+    disable)
+      need_root "polkit disable"
+      rm -f -- "$POLKIT_FILE"
+      echo "Disabled: removed $POLKIT_FILE"
+      ;;
+    *) die "usage: mcctl polkit [status|enable|disable]" ;;
+  esac
+}
+
 main() {
   local cmd="${1-list}"
   (($#)) && shift
@@ -340,6 +402,7 @@ main() {
     remove) cmd_remove "$@" ;;
     fix-perms) cmd_fix_perms "$@" ;;
     sudoers) cmd_sudoers "$@" ;;
+    polkit) cmd_polkit "$@" ;;
     help|-h|--help) usage ;;
     -*) usage >&2; exit 1 ;;
     *) cmd_console "$cmd" ;;

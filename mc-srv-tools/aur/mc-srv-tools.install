@@ -15,7 +15,8 @@ Next steps:
   4. mcctl <instance>     (console; detach with Ctrl-b d)
   Shared defaults: /etc/default/mc/common.env
   Let other users manage the instances: usermod -aG mc <user>,
-  then mcctl fix-perms (existing dirs) and mcctl sudoers enable (optional)
+  then mcctl fix-perms (existing dirs); optional: mcctl sudoers enable
+  (console/send) and mcctl polkit enable (start/stop without password)
   (examples in /usr/share/doc/mc-srv-tools/examples/)
 
 MSG

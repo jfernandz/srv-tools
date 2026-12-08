@@ -50,6 +50,7 @@ mcctl create  <instance> --dir DIR --jar JAR [--xmx SIZE] [--xms SIZE] [--force]
 mcctl remove  <instance> [--yes]
 mcctl fix-perms [DIR...]
 mcctl sudoers [status|enable|disable]
+mcctl polkit  [status|enable|disable]
 ----
 +
 `console`, `send` and `log` act as the user the instance runs as: directly if that is you,
@@ -134,6 +135,19 @@ It writes `/etc/sudoers.d/mc` (`%mc ALL=(mc) NOPASSWD: /usr/bin/tmux`) after che
 anything as `mc` through tmux, which they can already do by writing the server's files (mods,
 scripts), so it grants nothing new. The package never enables it by itself: sudo is optional, and
 granting privileges is the administrator's call.
+
+`mcctl start`, `stop` and `restart` go through systemd, which asks a user who is not root for
+their password (polkit). To let the group start, stop and restart the instances without it:
+
+----
+sudo mcctl polkit enable          # also: status, disable
+----
+
+It writes `/etc/polkit-1/rules.d/50-mc.rules`, which allows those three actions only on
+`mc@<instance>.service` units and only for members of `mc`. `enable` and `disable` still ask for
+a password: polkit does not tell which units they touch. Like the sudoers rule, it is never
+enabled by the package. `status` needs root to give an answer, because
+`/etc/polkit-1/rules.d` is not readable by other users.
 
 == Examples
 
