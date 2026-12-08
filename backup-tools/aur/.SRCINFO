@@ -11,6 +11,6 @@ pkgbase = backup-tools
 	depends = 7zip
 	depends = yq
 	source = backup-tools-0.4.0.tar.gz::https://github.com/jfernandz/srv-tools/archive/refs/tags/backup-tools-v0.4.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = 39e31e9761d7538b226906a991516dad90b10432f4fa9ce1d1c65f87ce7c6d52
 
 pkgname = backup-tools

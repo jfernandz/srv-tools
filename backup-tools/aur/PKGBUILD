@@ -16,7 +16,7 @@ _pkg_subdir='backup-tools'
 source=(
   "${pkgname}-${pkgver}.tar.gz::${_repo_url}/archive/refs/tags/${pkgname}-v${pkgver}.tar.gz"
 )
-sha256sums=('SKIP')
+sha256sums=('39e31e9761d7538b226906a991516dad90b10432f4fa9ce1d1c65f87ce7c6d52')
 
 package() {
   cd "$srcdir/${_repo_name}-${pkgname}-v${pkgver}/${_pkg_subdir}"
