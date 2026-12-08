@@ -13,8 +13,8 @@ The history of the SSH attacks sshguard blocks on this host, in an SQLite
 database that outlives the journal's rotation.
 
 The units run import, update-geoip and report as the sshledger user; they
-write the database. show only reads it: members of the sshledger group can
-run it.
+write the database. show and web only read it: members of the sshledger
+group can run them.
 """
 
 
@@ -58,6 +58,14 @@ def parse_args(argv):
                    help="attacks of the last N days "
                    f"(default {abuseipdb.REPORT_DAYS}, or ABUSEIPDB_REPORT_DAYS)")
 
+    s = sub.add_parser("web", parents=[common],
+                       help="serve the web pages (read-only); started by sshledger-web.socket")
+    s.add_argument("--listen", metavar="ADDR",
+                   help="HOST:PORT or a Unix socket PATH, when not started by systemd")
+    s.add_argument("--idle-timeout", type=int, metavar="SECS",
+                   help="exit after SECS without requests (default 600 under systemd, "
+                   "else never)")
+
     args = p.parse_args(argv)
     args.since_us = None
     if getattr(args, "since", None):
@@ -99,6 +107,10 @@ def main(argv=None):
 
     if args.command == "show":
         show(args, path)
+        return
+    if args.command == "web":
+        from . import web
+        web.serve(path, args.listen, args.idle_timeout)
         return
 
     conn = db.connect(path, write=True)

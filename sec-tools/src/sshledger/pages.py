@@ -1,0 +1,498 @@
+"""The web pages: overview (/), attackers (/ips), one IP (/ip/<addr>) and
+AbuseIPDB reports (/reports). Each is one self-contained HTML document."""
+
+import datetime as dt
+import ipaddress
+import re
+import socket
+import time
+from functools import lru_cache
+
+from . import queries
+from .html import (ASSETS, Flags, ago, bar_chart, bucket_days, country_name, esc,
+                   fmt_int, heatmap, ip_url, local, score_badge, share_bar, status_badges,
+                   time_cell, url)
+from .textreport import blocked_now
+
+RANGES = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365, "all": None}
+DEFAULT_RANGE = "30d"
+PAGE_SIZE = 100
+
+ATTACK_SERIES = [("Other attackers", "s1"), ("Research scanners", "s2")]
+
+
+class NotFound(Exception):
+    pass
+
+
+class BadRequest(Exception):
+    pass
+
+
+@lru_cache(maxsize=4)
+def asset(name):
+    return (ASSETS / name).read_text()
+
+
+def since_of(rng):
+    days = RANGES[rng]
+    return 0 if days is None else int((time.time() - days * 86400) * 1e6)
+
+
+def range_label(rng):
+    return {"24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days",
+            "90d": "last 90 days", "1y": "last year", "all": "all time"}[rng]
+
+
+class Params:
+    """Validated query parameters: anything else is a 400, never reaches SQL."""
+
+    def __init__(self, query):
+        self.q = query
+
+    def get(self, name, pattern, default=None):
+        values = self.q.get(name)
+        if not values or values[-1] == "":
+            return default
+        v = values[-1]
+        if not re.fullmatch(pattern, v):
+            raise BadRequest(f"bad value for {name}")
+        return v
+
+    def range(self):
+        r = self.get("range", "|".join(RANGES), DEFAULT_RANGE)
+        return r
+
+    def page(self):
+        return int(self.get("page", r"[1-9]\d{0,4}", "1"))
+
+
+def layout(title, active, rng, body, flags, path, params=None, conn=None, nonce=""):
+    params = params or {}
+    nav = "".join(
+        f'<a href="{esc(url(href, range=rng if rng != DEFAULT_RANGE else None))}"'
+        f'{" aria-current=page" if key == active else ""}>{name}</a>'
+        for key, name, href in (("overview", "Overview", "/"), ("ips", "Attackers", "/ips"),
+                                ("reports", "Reports", "/reports")))
+    ranges = ""
+    if rng:
+        ranges = '<nav class="ranges" aria-label="Time range">' + "".join(
+            f'<a href="{esc(url(path, **{**params, "range": r if r != DEFAULT_RANGE else None, "page": None}))}"'
+            f'{" aria-current=true" if r == rng else ""}>{r}</a>' for r in RANGES) + "</nav>"
+    updated = ""
+    if conn is not None:
+        last = queries.last_import(conn)
+        updated = (f'<span class="updated" title="{esc(local(last, seconds=True))}">'
+                   f'updated {esc(ago(last, seconds=True))}</span>') if last else ""
+    host = esc(socket.gethostname())
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>{esc(title)} · sshledger · {host}</title>
+<link rel="icon" href="data:,">
+<style>{asset("styles.css")}</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><strong>sshledger</strong> <span>{host}</span></div>
+  <nav class="main">{nav}</nav>
+  {updated}
+</header>
+<main>
+<div class="toolbar">{ranges}</div>
+{body}
+</main>
+<footer>
+  IP geolocation by <a href="https://db-ip.com">DB-IP</a> (CC BY 4.0) ·
+  flags from <a href="https://github.com/lipis/flag-icons">flag-icons</a> (MIT) ·
+  abuse data from <a href="https://www.abuseipdb.com">AbuseIPDB</a> ·
+  times in {esc(time.strftime("%Z"))}
+</footer>
+<div id="tip" role="tooltip" hidden></div>
+{flags.sprite()}
+<script nonce="{nonce}">{asset("script.js")}</script>
+</body>
+</html>
+"""
+
+
+def card(title, body, extra="", wide=False, sub=""):
+    sub = f'<p class="sub">{sub}</p>' if sub else ""
+    return (f'<section class="card{" wide" if wide else ""}"><header><h2>{esc(title)}</h2>{extra}</header>'
+            f"{sub}{body}</section>")
+
+
+def stat(label, value, note=""):
+    note = f'<span class="note">{note}</span>' if note else ""
+    return f'<div class="stat"><span class="label">{esc(label)}</span><span class="value">{value}</span>{note}</div>'
+
+
+def attacks_chart(conn, since, rng, ip=None):
+    per_day = queries.attacks_per_day(conn, since, ip)
+    today = dt.date.today()
+    if since:
+        start = dt.datetime.fromtimestamp(since / 1e6).date()
+    else:
+        start = min(per_day, default=today)
+    if not per_day:
+        return '<p class="empty">No attacks in this period.</p>'
+    if ip:
+        start = max(start, min(per_day))
+    buckets, per = bucket_days(per_day, start, today)
+    series = ATTACK_SERIES if not ip else [("Attacks", "s1")]
+    if ip:
+        buckets = [(a, t, (sum(v),)) for a, t, v in buckets]
+    return bar_chart(buckets, series, "attack", f"Attacks per {per}, {range_label(rng)}")
+
+
+def quota_block(conn):
+    q = queries.quota(conn)
+    today_utc = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    reset = today_utc + dt.timedelta(days=1)
+    rows = []
+    for ep, label in (("check", "Checks"), ("report", "Reports")):
+        r = q.get(ep)
+        if r is None:
+            rows.append(stat(f"{label} left today", "—", "not used yet"))
+            continue
+        fresh = r["observed"] >= today_utc.timestamp()
+        lim = r["lim"] or 1000
+        if fresh:
+            rows.append(stat(f"{label} left today", f'{fmt_int(r["remaining"])}<small> / {fmt_int(lim)}</small>',
+                             f'as of {esc(ago(r["observed"], seconds=True))}'))
+        else:
+            rows.append(stat(f"{label} left today", f"{fmt_int(lim)}<small> / {fmt_int(lim)}</small>",
+                             "none used since the reset"))
+    resets = reset.astimezone().strftime("%H:%M")
+    return (f'<div class="stats">{"".join(rows)}</div>'
+            f'<p class="sub">Both quotas reset at 00:00 UTC ({esc(resets)} here).</p>')
+
+
+# --- / -------------------------------------------------------------------
+
+def overview(conn, params, nonce):
+    rng = params.range()
+    since = since_of(rng)
+    flags = Flags()
+    k = queries.overview(conn, since)
+    rq = (lambda **kw: url("/ips", range=rng if rng != DEFAULT_RANGE else None, **kw))
+
+    stats = "".join([
+        stat("Attacks", fmt_int(k["attacks"])),
+        stat("Attacking IPs", fmt_int(k["ips"]), f'{fmt_int(k["new_ips"])} new'),
+        stat("Countries", fmt_int(k["countries"])),
+        stat("Research scanners", f'<a href="{esc(rq(kind="scanner"))}">{fmt_int(k["scanners"])}</a>',
+             "whitelisted by AbuseIPDB"),
+        stat("Login attempts", fmt_int(k["logins"]), "invalid users and failed logins"),
+        stat("Blocked now", f'<a href="{esc(url("/ips", kind="blocked", range="all"))}">'
+                            f'{fmt_int(k["blocked_now"])}</a>'),
+        stat("Reported", f'<a href="{esc(url("/reports", range=rng if rng != DEFAULT_RANGE else None))}">'
+                         f'{fmt_int(k["reported"])}</a>', "to AbuseIPDB"),
+    ])
+    parts = [f'<div class="stats hero">{stats}</div>']
+
+    parts.append(card("Attacks", attacks_chart(conn, since, rng), wide=True,
+                      sub=f"sshguard attacks, {esc(range_label(rng))}"))
+    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, since)), wide=True,
+                      sub="Attacks by weekday and hour (local time)"))
+
+    total = k["attacks"]
+    rows = []
+    for r in queries.top_countries(conn, since, 15):
+        rows.append(f'<tr><td>{flags.country(r["country"], rq(country=r["country"] or "XX"))}</td>'
+                    f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
+                    f'<td class="bar">{share_bar(r["attacks"], total)}</td></tr>')
+    parts.append(card("Top countries", table(["Country", "IPs", "Attacks", ""], rows),
+                      f'<a class="more" href="{esc(url("/countries", range=rng if rng != DEFAULT_RANGE else None))}">all</a>'))
+
+    rows = []
+    for r in queries.top_asns(conn, since, 15):
+        name = f'AS{r["asn"]} {r["org"] or ""}'.strip() if r["asn"] else "Unknown"
+        rows.append(f'<tr><td><span class="country">{flags(r["country"])}'
+                    f'<a href="{esc(rq(asn=r["asn"] or 0))}">{esc(name)}</a></span></td>'
+                    f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
+                    f'<td class="n opt">{fmt_int(r["scanners"]) if r["scanners"] else ""}</td></tr>')
+    parts.append(card("Top networks (ASN)", table(["Network", "IPs", "Attacks", "Scanners"], rows,
+                                                  opt={3})))
+
+    rows = []
+    for r in queries.top_users(conn, since, 15):
+        user = esc(r["user"]) if r["user"] else '<span class="muted">(empty)</span>'
+        mark = ' <span class="badge warn" title="an account that exists here"><i class="dot"></i>exists</span>' \
+            if r["valid"] else ""
+        rows.append(f'<tr><td><code>{user}</code>{mark}</td><td class="n">{fmt_int(r["n"])}</td>'
+                    f'<td class="n">{fmt_int(r["ips"])}</td></tr>')
+    parts.append(card("User names tried", table(["User", "Attempts", "IPs"], rows),
+                      sub="From the sshd log: invalid users and failed logins of existing accounts"))
+
+    rows = []
+    for r in queries.scanners(conn, since):
+        rows.append(f'<tr><td>{esc(r["name"])}</td><td class="n">{fmt_int(r["ips"])}</td>'
+                    f'<td class="n">{fmt_int(r["attacks"])}</td></tr>')
+    parts.append(card("Research scanners", table(["Scanner", "IPs", "Attacks"], rows),
+                      f'<a class="more" href="{esc(rq(kind="scanner"))}">IPs</a>',
+                      sub="Whitelisted by AbuseIPDB: never reported"))
+
+    blocked = blocked_now(conn)
+    recent, _ = queries.attackers(conn, since, limit=15)
+    parts.append(card("Latest attackers", attackers_table(recent, flags, blocked, rng), wide=True,
+                      extra=f'<a class="more" href="{esc(rq())}">all</a>'))
+    parts.append(card("AbuseIPDB quota", quota_block(conn), wide=True))
+
+    body = f'<div class="grid">{"".join(parts)}</div>'
+    return layout("Overview", "overview", rng, body, flags, "/", conn=conn, nonce=nonce)
+
+
+def table(headers, rows, opt=(), cls=""):
+    if not rows:
+        return '<p class="empty">Nothing in this period.</p>'
+    head = "".join(f'<th{" class=opt" if i in opt else ""}>{esc(h)}</th>' for i, h in enumerate(headers))
+    return (f'<div class="scroll"><table class="{cls}"><thead><tr>{head}</tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def attackers_table(rows, flags, blocked, rng):
+    out = []
+    for r in rows:
+        org = f'AS{r["asn"]} {r["as_org"] or ""}'.strip() if r["asn"] else ""
+        scanner = (r["domain"] or r["isp"] or "unknown") if r["whitelisted"] else None
+        place = ", ".join(x for x in (r["city"], country_name(r["country"])) if x)
+        out.append(
+            f'<tr><td><a class="ip" href="{esc(ip_url(r["ip"]))}">{esc(r["ip"])}</a></td>'
+            f'<td><span class="country" title="{esc(place)}">{flags(r["country"])}'
+            f'<span class="opt">{esc(r["city"] or "")}</span></span></td>'
+            f'<td class="opt org">{esc(org)}</td>'
+            f'<td class="n">{fmt_int(r["n"])}</td><td class="n opt">{fmt_int(r["logins"]) if r["logins"] else ""}</td>'
+            f'<td class="t">{time_cell(r["last"])}</td>'
+            f'<td>{score_badge(r["score"])} {status_badges(r["ip"] in blocked, scanner)}</td></tr>')
+    return table(["IP", "Where", "Network", "Attacks", "Logins", "Last attack", "AbuseIPDB"], out,
+                 opt={2, 4})
+
+
+# --- /countries ----------------------------------------------------------
+
+def countries(conn, params, nonce):
+    rng = params.range()
+    since = since_of(rng)
+    flags = Flags()
+    rows_ = queries.top_countries(conn, since)
+    total = sum(r["attacks"] for r in rows_)
+    rows = [f'<tr><td>{flags.country(r["country"], url("/ips", country=r["country"] or "XX", range=rng if rng != DEFAULT_RANGE else None))}</td>'
+            f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
+            f'<td class="bar">{share_bar(r["attacks"], total)}</td></tr>' for r in rows_]
+    body = card(f"Countries ({len(rows_)})", table(["Country", "IPs", "Attacks", ""], rows), wide=True,
+                sub=esc(range_label(rng)))
+    return layout("Countries", "overview", rng, body, flags, "/countries", conn=conn, nonce=nonce)
+
+
+# --- /ips ----------------------------------------------------------------
+
+KINDS = {"": "All", "attacker": "Not whitelisted", "scanner": "Research scanners",
+         "blocked": "Blocked now", "unchecked": "Not checked"}
+SORTS = {"last": "Last attack", "first": "First attack", "attacks": "Attacks",
+         "score": "Score", "logins": "Logins"}
+
+
+def ips(conn, params, nonce):
+    rng = params.range()
+    since = since_of(rng)
+    country = params.get("country", r"[A-Z]{2}")
+    asn_s = params.get("asn", r"\d{1,10}")
+    asn = int(asn_s) if asn_s is not None else None
+    kind = params.get("kind", "|".join(k for k in KINDS if k), "")
+    prefix = params.get("q", r"[0-9A-Fa-f:.]{1,45}")
+    sort = params.get("sort", "|".join(SORTS), "last")
+    page = params.page()
+    flags = Flags()
+    blocked = blocked_now(conn)
+    rows, total = queries.attackers(conn, since, country, asn, kind, prefix, sort,
+                                    PAGE_SIZE, (page - 1) * PAGE_SIZE, blocked)
+    keep = {"country": country, "asn": asn_s, "kind": kind, "q": prefix, "sort": sort if sort != "last" else None,
+            "range": rng if rng != DEFAULT_RANGE else None}
+
+    def opts(name, choices, current):
+        return "".join(f'<option value="{esc(v)}"{" selected" if v == current else ""}>{esc(t)}</option>'
+                       for v, t in choices.items())
+    hidden = "".join(f'<input type="hidden" name="{n}" value="{esc(v)}">'
+                     for n, v in (("range", keep["range"]), ("country", country), ("asn", asn_s)) if v)
+    filters = (f'<form class="filters" method="get" action="/ips">{hidden}'
+               f'<label>Show <select name="kind">{opts("kind", KINDS, kind)}</select></label>'
+               f'<label>Sort by <select name="sort">{opts("sort", SORTS, sort)}</select></label>'
+               f'<label>IP starts with <input name="q" value="{esc(prefix or "")}" size="14" '
+               f'inputmode="text" autocomplete="off" pattern="[0-9A-Fa-f:.]{{1,45}}"></label>'
+               f'<button>Apply</button></form>')
+    chips = []
+    if country:
+        chips.append(f'{flags.country(country)} <a href="{esc(url("/ips", **{**keep, "country": None}))}" aria-label="remove">×</a>')
+    if asn is not None:
+        org = conn.execute("SELECT max(as_org) FROM ips WHERE coalesce(asn, 0) = ?", (asn,)).fetchone()[0]
+        chips.append(f'{esc(f"AS{asn} {org or ""}".strip() if asn else "Unknown network")} '
+                     f'<a href="{esc(url("/ips", **{**keep, "asn": None}))}" aria-label="remove">×</a>')
+    chips_html = "".join(f'<span class="chip">{c}</span>' for c in chips)
+
+    pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+    pager = ""
+    if pages > 1:
+        prev = f'<a href="{esc(url("/ips", **keep, page=page - 1))}">← previous</a>' if page > 1 else ""
+        nxt = f'<a href="{esc(url("/ips", **keep, page=page + 1))}">next →</a>' if page < pages else ""
+        pager = f'<nav class="pager">{prev}<span>page {page} of {pages}</span>{nxt}</nav>'
+    body = card(f"Attackers ({fmt_int(total)})",
+                f"{filters}{chips_html}{attackers_table(rows, flags, blocked, rng)}{pager}", wide=True,
+                sub=f"IPs that attacked in the {esc(range_label(rng))}")
+    return layout("Attackers", "ips", rng, body, flags, "/ips",
+                  {k: v for k, v in keep.items() if k != "range"}, conn=conn, nonce=nonce)
+
+
+# --- /ip/<addr> ----------------------------------------------------------
+
+def ip_page(conn, raw, nonce):
+    try:
+        ip = str(ipaddress.ip_address(raw))
+    except ValueError:
+        raise NotFound() from None
+    d = queries.ip_detail(conn, ip)
+    if d is None:
+        raise NotFound()
+    flags = Flags()
+    g, c, cd = d["geo"], d["check"], d["check_data"]
+    attacks = [e for e in d["events"] if e["kind"] == "attack"]
+    blocks = [e for e in d["events"] if e["kind"] == "block"]
+    is_blocked = ip in blocked_now(conn)
+    scanner = (c["domain"] or c["isp"] or "unknown") if c and c["whitelisted"] else None
+
+    place = ", ".join(x for x in (g["city"], g["region"]) if x)
+    org = f'AS{g["asn"]} {g["as_org"] or ""}'.strip() if g["asn"] else "Unknown network"
+    head = (f'<div class="iphead">{flags(g["country"], big=True)}<div><h1>{esc(ip)}</h1>'
+            f'<p>{esc(country_name(g["country"]))}{" · " + esc(place) if place else ""} · '
+            f'<a href="{esc(url("/ips", asn=g["asn"] or 0, range="all"))}">{esc(org)}</a></p>'
+            f'<p>{score_badge(c["score"] if c else None)} {status_badges(is_blocked, scanner)}</p></div></div>')
+
+    summary = '<div class="stats">' + "".join([
+        stat("Attacks", fmt_int(len(attacks))),
+        stat("First attack", time_cell(attacks[-1]["ts"]) if attacks else "—"),
+        stat("Last attack", time_cell(attacks[0]["ts"]) if attacks else "—"),
+        stat("Blocks", fmt_int(len(blocks)),
+             "blacklisted" if any(b["block_secs"] is None for b in blocks) else ""),
+        stat("Login attempts", fmt_int(sum(u["n"] for u in d["users"]))),
+    ]) + "</div>"
+
+    parts = [card("sshguard", summary, wide=True)]
+    if attacks:
+        parts.append(card("Attacks", attacks_chart(conn, 0, "all", ip), wide=True))
+
+    if c:
+        fields = [
+            ("Confidence score", score_badge(c["score"])),
+            ("Reports", f'{fmt_int(c["total_reports"])} from {fmt_int(c["distinct_users"])} users'),
+            ("Last reported", esc((c["last_reported"] or "never")[:19].replace("T", " "))),
+            ("Whitelisted", f"yes, research scanner: {esc(scanner)}" if scanner else "no"),
+            ("ISP", esc(cd.get("isp") or "—")),
+            ("Usage type", esc(cd.get("usageType") or "—")),
+            ("Domain", esc(cd.get("domain") or "—")),
+            ("Tor exit node", "yes" if cd.get("isTor") else "no"),
+            ("Checked", time_cell(c["fetched"], seconds=True)),
+        ]
+        dl = "".join(f"<dt>{esc(k)}</dt><dd>{v}</dd>" for k, v in fields)
+        abuse = f'<dl class="facts">{dl}</dl>'
+    else:
+        abuse = '<p class="empty">Not checked yet.</p>'
+    parts.append(card("AbuseIPDB", abuse,
+                      f'<a class="more" href="https://www.abuseipdb.com/check/{esc(ip)}">abuseipdb.com</a>'))
+
+    rows = []
+    for r in d["reports"]:
+        status = ("reported" if r["status"] == 200 else f'rejected: {esc(r["detail"] or "")}')
+        when = time_cell(r["sent_at"], seconds=True) if r["sent_at"] else '<span class="muted">before 0.3</span>'
+        rows.append(f'<tr><td class="t">{when}</td><td class="n">{fmt_int(r["attacks"]) if r["attacks"] else "—"}</td>'
+                    f'<td class="t">{time_cell(r["last_attack"])}</td><td>{status}</td></tr>')
+    parts.append(card("Reported to AbuseIPDB", table(["Sent", "Attacks", "Up to", "Result"], rows)))
+
+    rows = []
+    for u in d["users"]:
+        user = esc(u["user"]) if u["user"] else '<span class="muted">(empty)</span>'
+        mark = ' <span class="badge warn"><i class="dot"></i>exists</span>' if u["valid"] else ""
+        rows.append(f'<tr><td><code>{user}</code>{mark}</td><td class="n">{fmt_int(u["n"])}</td>'
+                    f'<td class="t">{time_cell(u["last"])}</td></tr>')
+    parts.append(card("User names tried", table(["User", "Attempts", "Last"], rows)))
+
+    rows = []
+    shown = d["events"][:300]
+    for e in shown:
+        if e["kind"] == "attack":
+            what = f'attack on {esc(e["service"] or "?")}, danger {esc(e["danger"])}'
+        elif e["kind"] == "block":
+            what = ("<strong>blocked forever</strong> (blacklist)" if e["block_secs"] is None
+                    else f'<strong>blocked</strong> for {fmt_int(e["block_secs"])} s')
+        else:
+            what = "unblocked"
+        rows.append(f'<tr><td class="t">{esc(local(e["ts"], with_seconds=True))}</td><td>{what}</td></tr>')
+    more = (f'<p class="sub">The latest {len(shown)} of {fmt_int(len(d["events"]))} events.</p>'
+            if len(d["events"]) > len(shown) else "")
+    parts.append(card("sshguard log", table(["Time", "Event"], rows) + more, wide=True))
+
+    body = head + f'<div class="grid">{"".join(parts)}</div>'
+    return layout(ip, "ips", None, body, flags, "/ip", conn=conn, nonce=nonce)
+
+
+# --- /reports ------------------------------------------------------------
+
+def reports(conn, params, nonce):
+    rng = params.range()
+    since = since_of(rng)
+    page = params.page()
+    flags = Flags()
+    tot = queries.report_totals(conn, since)
+    stats = '<div class="stats">' + "".join([
+        stat("Reported", fmt_int(tot["reported"])),
+        stat("Rejected", fmt_int(tot["rejected"]), "by AbuseIPDB, e.g. within 15 min"),
+        stat("IPs", fmt_int(tot["ips"])),
+    ]) + "</div>"
+    parts = [card("Reports", stats, wide=True, sub=f"Sent to AbuseIPDB, {esc(range_label(rng))}")]
+
+    per_day = queries.reports_per_day(conn, since)
+    if per_day:
+        today = dt.date.today()
+        start = dt.datetime.fromtimestamp(since / 1e6).date() if since else min(per_day)
+        buckets, per = bucket_days(per_day, start, today)
+        parts.append(card("Reports sent", bar_chart(buckets, [("Reported", "s1"), ("Rejected", "s2")],
+                                                    "report", f"Reports per {per}"), wide=True))
+
+    rows_, total = queries.reports(conn, since, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    rows = []
+    for r in rows_:
+        result = ("reported" if r["status"] == 200 else f'rejected: {esc(r["detail"] or "")}')
+        score = f' {score_badge(r["score"])}' if r["score"] is not None else ""
+        rows.append(f'<tr><td class="t">{time_cell(r["sent_at"], seconds=True)}</td>'
+                    f'<td><span class="country">{flags(r["country"])}'
+                    f'<a class="ip" href="{esc(ip_url(r["ip"]))}">{esc(r["ip"])}</a></span></td>'
+                    f'<td class="n">{fmt_int(r["attacks"])}</td>'
+                    f'<td class="t opt">{time_cell(r["first_attack"])} – {time_cell(r["last_attack"])}</td>'
+                    f'<td>{result}{score}</td></tr>')
+    pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+    pager = ""
+    keep = {"range": rng if rng != DEFAULT_RANGE else None}
+    if pages > 1:
+        prev = f'<a href="{esc(url("/reports", **keep, page=page - 1))}">← newer</a>' if page > 1 else ""
+        nxt = f'<a href="{esc(url("/reports", **keep, page=page + 1))}">older →</a>' if page < pages else ""
+        pager = f'<nav class="pager">{prev}<span>page {page} of {pages}</span>{nxt}</nav>'
+    parts.append(card(f"History ({fmt_int(total)})",
+                      table(["Sent", "IP", "Attacks", "Attacks between", "Result"], rows, opt={3}) + pager,
+                      wide=True, sub="Score: what AbuseIPDB answered right after the report"))
+    parts.append(card("AbuseIPDB quota", quota_block(conn), wide=True))
+    body = f'<div class="grid">{"".join(parts)}</div>'
+    return layout("Reports", "reports", rng, body, flags, "/reports", conn=conn, nonce=nonce)
+
+
+def not_found(nonce, what="Not found"):
+    body = card(what, '<p>Nothing here. <a href="/">Back to the overview</a>.</p>', wide=True)
+    return layout(what, None, None, body, Flags(), "/", nonce=nonce)
+
+
+def error_page(nonce, what):
+    body = card("Error", f"<p>{esc(what)}</p>", wide=True)
+    return layout("Error", None, None, body, Flags(), "/", nonce=nonce)
+

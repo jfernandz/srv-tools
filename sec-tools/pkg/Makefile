@@ -1,12 +1,14 @@
 # sec-tools: sudo make install setup (from this directory)
 TOOL      := sec-tools
 SCRIPTS   := bin/sshledger
-PKGDATA    = $(patsubst $(SRC_DIR)/%,%,$(wildcard $(SRC_DIR)/sshledger/*.py))
+PKGDATA    = $(patsubst $(SRC_DIR)/%,%,$(wildcard $(SRC_DIR)/sshledger/*.py $(SRC_DIR)/sshledger/assets/*))
 UNITS     := sshledger-import.service sshledger-import.timer \
              sshledger-geoip.service sshledger-geoip.timer \
-             sshledger-abuseipdb.service sshledger-abuseipdb.timer
-# the history; reporting to AbuseIPDB (sshledger-abuseipdb.timer) is enabled apart
-MAIN_UNIT := sshledger-import.timer sshledger-geoip.timer
+             sshledger-abuseipdb.service sshledger-abuseipdb.timer \
+             sshledger-web.socket sshledger-web.service
+# the history and the web pages; reporting to AbuseIPDB
+# (sshledger-abuseipdb.timer) is enabled apart
+MAIN_UNIT := sshledger-import.timer sshledger-geoip.timer sshledger-web.socket
 EXAMPLES  := sshledger-abuseipdb.env.example
 # the AbuseIPDB key goes in it: 0600; starts as a dry run (ABUSEIPDB_SEND=no)
 CONFIGS    = sshledger-abuseipdb.env.example:$(ENV_DIR)/sshledger-abuseipdb.env:0600

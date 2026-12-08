@@ -8,6 +8,8 @@ with timers that are not enabled yet:
   1. sudo systemctl start sshledger-geoip.service    (DB-IP databases)
      sudo systemctl enable --now sshledger-import.timer sshledger-geoip.timer
   2. sudo gpasswd -a <you> sshledger   (to run sshledger show; log in again)
+     Web pages: sudo systemctl enable --now sshledger-web.socket, and
+     LocalForward 127.0.0.1:8022 /run/sshledger/web.sock in ~/.ssh/config
   3. AbuseIPDB: put the key in /etc/default/sshledger-abuseipdb.env, check a
      dry run with sudo systemctl start sshledger-abuseipdb.service, set
      ABUSEIPDB_SEND=yes, then sudo systemctl enable --now sshledger-abuseipdb.timer

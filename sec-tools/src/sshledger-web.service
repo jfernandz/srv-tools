@@ -1,0 +1,42 @@
+[Unit]
+Description=sshledger web pages
+Requires=sshledger-web.socket
+After=sshledger-web.socket
+
+[Service]
+# started by sshledger-web.socket on the first connection; exits after
+# 10 minutes without requests
+ExecStart=@BINDIR@/sshledger web --idle-timeout 600
+
+User=sshledger
+Group=sshledger
+# only reads the database in /var/lib/sshledger (ProtectSystem=strict and
+# no StateDirectory=: nothing is writable)
+UMask=0077
+# the listening socket comes from systemd: no network of its own
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+NoNewPrivileges=yes

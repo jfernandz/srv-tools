@@ -1,0 +1,266 @@
+"""HTML building blocks of the web pages: escaping, formats, flags, charts.
+
+Everything that comes from the database is attacker-controlled at some
+point (user names tried, AS names, scanner domains...), so every value
+goes through esc() and the browser script only ever uses textContent.
+
+The charts are plain HTML and CSS (no SVG text), so their labels keep their
+size on a phone; the page's script only adds the tooltips. Every chart has
+a table view.
+"""
+
+import datetime as dt
+import html
+import json
+import math
+import time
+import urllib.parse
+from functools import lru_cache
+from pathlib import Path
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+
+
+def esc(value):
+    return html.escape("" if value is None else str(value), quote=True)
+
+
+def fmt_int(n):
+    return f"{n or 0:,}"
+
+
+def compact(n):
+    if n >= 10000:
+        return f"{n / 1000:.0f}K"
+    return f"{n:,}"
+
+
+def local(us_or_s, seconds=False, with_seconds=False):
+    if us_or_s is None:
+        return "—"
+    t = us_or_s if seconds else us_or_s / 1e6
+    return dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M" + (":%S" if with_seconds else ""))
+
+
+def ago(us_or_s, seconds=False, now=None):
+    if us_or_s is None:
+        return "never"
+    t = us_or_s if seconds else us_or_s / 1e6
+    d = (now or time.time()) - t
+    if d < 90:
+        return "just now"
+    for unit, secs in (("day", 86400), ("hour", 3600), ("min", 60)):
+        if d >= secs * (1.5 if unit != "min" else 1):
+            n = round(d / secs)
+            return f"{n} {unit}{'s' if n != 1 and unit != 'min' else ''} ago"
+    return "just now"
+
+
+def time_cell(us_or_s, seconds=False):
+    """A time with the relative one as its tooltip."""
+    if us_or_s is None:
+        return "—"
+    return f'<time title="{esc(ago(us_or_s, seconds))}">{esc(local(us_or_s, seconds))}</time>'
+
+
+def url(path, **params):
+    q = urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, "")})
+    return f"{path}?{q}" if q else path
+
+
+def ip_url(ip, **params):
+    return url("/ip/" + urllib.parse.quote(ip, safe=""), **params)
+
+
+def json_script(data, element_id):
+    text = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
+    return f'<script type="application/json" id="{esc(element_id)}">{text}</script>'
+
+
+# --- flags ---------------------------------------------------------------
+
+@lru_cache(maxsize=1)
+def flag_data():
+    try:
+        return json.loads((ASSETS / "flags.json").read_text())["flags"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def country_name(code):
+    if not code:
+        return "Unknown"
+    f = flag_data().get(code.lower())
+    return f["name"] if f else code
+
+
+class Flags:
+    """Collects the flags a page uses; sprite() emits each one once."""
+
+    def __init__(self):
+        self.used = set()
+
+    def __call__(self, code, big=False):
+        key = (code or "xx").lower()
+        if key not in flag_data():
+            key = "xx"
+        self.used.add(key)
+        name = esc(country_name(code))
+        return (f'<svg class="flag{" big" if big else ""}" viewBox="0 0 640 480" role="img" '
+                f'aria-label="{name}"><title>{name}</title><use href="#f-{key}"/></svg>')
+
+    def country(self, code, link=None):
+        label = esc(country_name(code))
+        text = f'<a href="{esc(link)}">{label}</a>' if link else label
+        return f'<span class="country">{self(code)}{text}</span>'
+
+    def sprite(self):
+        data = flag_data()
+        symbols = "".join(data[c]["symbol"] for c in sorted(self.used) if c in data)
+        # not display:none: some browsers then drop the gradients inside
+        return f'<svg class="sprite" aria-hidden="true">{symbols}</svg>' if symbols else ""
+
+
+# --- badges --------------------------------------------------------------
+
+def score_badge(score):
+    """AbuseIPDB confidence score: a status dot plus the number, never color alone."""
+    if score is None:
+        return '<span class="badge muted" title="not checked in AbuseIPDB">not checked</span>'
+    level = "crit" if score >= 75 else "serious" if score >= 25 else "warn" if score > 0 else "ok"
+    return (f'<span class="score {level}" title="AbuseIPDB abuse confidence score">'
+            f'<i class="dot"></i>{score}%</span>')
+
+
+def status_badges(blocked=False, scanner=None):
+    out = []
+    if blocked:
+        out.append('<span class="badge crit"><i class="dot"></i>blocked</span>')
+    if scanner:
+        out.append(f'<span class="badge info" title="research scanner whitelisted by AbuseIPDB">'
+                   f'<i class="dot"></i>scanner: {esc(scanner)}</span>')
+    return " ".join(out)
+
+
+# --- charts --------------------------------------------------------------
+
+def nice_ticks(vmax, count=4):
+    """(top, step) with round numbers, top >= vmax."""
+    if vmax <= 0:
+        return 1, 1
+    raw = vmax / count
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    step = max(1, int(step)) if step >= 1 else step
+    top = math.ceil(vmax / step) * step
+    return top, step
+
+
+def bucket_days(per_day, start, end, max_bars=92):
+    """[(label, tip label, (values...))] per day, or per week (Mondays) when
+    the span has more than max_bars days."""
+    days = (end - start).days + 1
+    width = len(next(iter(per_day.values()), (0,)))
+    if days <= max_bars:
+        out = []
+        for i in range(days):
+            d = start + dt.timedelta(days=i)
+            out.append((d.strftime("%b %-d"), d.strftime("%a %Y-%m-%d"),
+                        per_day.get(d, (0,) * width)))
+        return out, "day"
+    first = start - dt.timedelta(days=start.weekday())
+    out = []
+    week = first
+    while week <= end:
+        vals = [0] * width
+        for i in range(7):
+            v = per_day.get(week + dt.timedelta(days=i))
+            if v:
+                vals = [a + (b or 0) for a, b in zip(vals, v)]
+        out.append((week.strftime("%b %-d"), f"week of {week.strftime('%Y-%m-%d')}", tuple(vals)))
+        week += dt.timedelta(days=7)
+    return out, "week"
+
+
+def bar_chart(buckets, series, unit, label):
+    """Stacked columns. buckets: [(axis label, tip label, values)], series:
+    [(name, css class)] bottom-up. Returns the chart HTML with legend and table."""
+    totals = [sum(v or 0 for v in b[2]) for b in buckets]
+    top, step = nice_ticks(max(totals, default=0))
+    n = len(buckets)
+    grid = []
+    v = 0
+    while v <= top + 1e-9:
+        pct = v / top * 100
+        grid.append(f'<span class="gl" style="bottom:{pct:.2f}%"><b>{esc(compact(int(v)))}</b></span>')
+        v += step
+    cols = []
+    for (axis, tip, values), total in zip(buckets, totals):
+        segs = "".join(
+            f'<i class="seg {cls}" style="height:{(val or 0) / top * 100:.2f}%"></i>'
+            for (name, cls), val in zip(series, values) if val)
+        lines = [f"{total:,} {unit}{'' if total == 1 else 's'}", tip]
+        if len(series) > 1:
+            lines += [f"{name}: {(val or 0):,}" for (name, _), val in zip(series, values)]
+        cols.append(f'<div class="col" tabindex="0" data-tip="{esc(chr(10).join(lines))}">{segs}</div>')
+    m = min(n, 7)
+    idx = sorted({round(k * (n - 1) / (m - 1)) for k in range(m)}) if m > 1 else [0]
+    xl = []
+    for i in idx:
+        cls = "first" if i == 0 and n > 1 else "last" if i == n - 1 and n > 1 else ""
+        xl.append(f'<span class="{cls}" style="left:{(i + 0.5) / n * 100:.2f}%">{esc(buckets[i][0])}</span>')
+    legend = ""
+    if len(series) > 1:
+        legend = '<ul class="legend">' + "".join(
+            f'<li><i class="key {cls}"></i>{esc(name)}</li>' for name, cls in series) + "</ul>"
+    head = "".join(f"<th>{esc(name)}</th>" for name, _ in series) if len(series) > 1 else ""
+    rows = "".join(
+        f"<tr><td>{esc(tip)}</td>"
+        + ("".join(f"<td>{fmt_int(v)}</td>" for v in values) if len(series) > 1 else "")
+        + f"<td>{fmt_int(total)}</td></tr>"
+        for (axis, tip, values), total in zip(buckets, totals))
+    table = (f'<details class="tableview"><summary>Table</summary><div class="scroll">'
+             f'<table class="num"><thead><tr><th></th>{head}<th>Total</th></tr></thead>'
+             f'<tbody>{rows}</tbody></table></div></details>')
+    return (f'<div class="barchart" role="img" aria-label="{esc(label)}">'
+            f'<div class="plot">{"".join(grid)}<div class="cols" style="--n:{n}">{"".join(cols)}</div></div>'
+            f'<div class="xlabels">{"".join(xl)}</div></div>{legend}{table}')
+
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+HEAT_LEVELS = 6
+
+
+def heatmap(counts, unit="attack"):
+    """Weekday x hour grid of counts {(weekday, hour): n}, sequential ramp."""
+    vmax = max(counts.values(), default=0)
+
+    def level(n):
+        if not n:
+            return 0
+        return max(1, math.ceil(n / vmax * HEAT_LEVELS))
+
+    cells = ['<span class="hh"></span>'] + [
+        f'<span class="hh">{h:02d}</span>' if h % 3 == 0 else '<span class="hh"></span>'
+        for h in range(24)]
+    for w, name in enumerate(WEEKDAYS):
+        cells.append(f'<span class="wd">{name}</span>')
+        for h in range(24):
+            n = counts.get((w, h), 0)
+            tip = f"{n:,} {unit}{'' if n == 1 else 's'}\n{name} {h:02d}:00–{h:02d}:59"
+            cells.append(f'<i class="cell q{level(n)}" tabindex="0" data-tip="{esc(tip)}"></i>')
+    ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(HEAT_LEVELS + 1))
+    rows = "".join(
+        f"<tr><th>{name}</th>" + "".join(f"<td>{counts.get((w, h), 0) or ''}</td>" for h in range(24)) + "</tr>"
+        for w, name in enumerate(WEEKDAYS))
+    table = ('<details class="tableview"><summary>Table</summary><div class="scroll"><table class="num heat">'
+             "<thead><tr><th></th>" + "".join(f"<th>{h:02d}</th>" for h in range(24)) +
+             f"</tr></thead><tbody>{rows}</tbody></table></div></details>")
+    return (f'<div class="heatmap" role="img" aria-label="{unit}s by weekday and hour, local time">'
+            f'{"".join(cells)}</div><div class="ramp"><span>0</span>{ramp}<span>{fmt_int(vmax)}</span></div>'
+            f"{table}")
+
+
+def share_bar(value, total):
+    pct = value / total * 100 if total else 0
+    return f'<span class="share" title="{pct:.1f}%"><i style="width:{pct:.2f}%"></i></span>'
