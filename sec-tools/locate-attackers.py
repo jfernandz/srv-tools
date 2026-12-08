@@ -41,6 +41,8 @@ USER_AGENT = "srv-tools"
 ABUSE_CHECK_URL = "https://api.abuseipdb.com/api/v2/check"
 ABUSE_MAX_AGE_DAYS = 90     # report window AbuseIPDB looks at
 ABUSE_CACHE_TTL_DAYS = 7
+# whitelisted research scanners stay whitelisted: recheck them less often
+ABUSE_CACHE_TTL_WHITELISTED_DAYS = 30
 ABUSE_HIGH_SCORE = 75
 ABUSE_WORKERS = 4
 
@@ -192,7 +194,8 @@ def abuse_cache_path():
 def abuse_check(attackers):
     """Return {ip: AbuseIPDB check data} for as many IPs as the quota allows.
 
-    Cached entries younger than ABUSE_CACHE_TTL_DAYS are reused. Uncached IPs
+    Cached entries younger than ABUSE_CACHE_TTL_DAYS (whitelisted ones:
+    ABUSE_CACHE_TTL_WHITELISTED_DAYS) are reused. Uncached IPs
     are queried most recent attacker first; on HTTP 429 (daily quota used up)
     querying stops and the rest are left unchecked.
     """
@@ -202,8 +205,13 @@ def abuse_check(attackers):
     except (OSError, ValueError):
         cache = {}
     now = time.time()
-    fresh = {ip: e for ip, e in cache.items()
-             if now - e["fetched"] < ABUSE_CACHE_TTL_DAYS * 86400}
+
+    def ttl(e):
+        days = (ABUSE_CACHE_TTL_WHITELISTED_DAYS if e["data"].get("isWhitelisted")
+                else ABUSE_CACHE_TTL_DAYS)
+        return days * 86400
+
+    fresh = {ip: e for ip, e in cache.items() if now - e["fetched"] < ttl(e)}
 
     pending = sorted((a for a in attackers.values() if a.ip not in fresh),
                      key=lambda a: a.attacks[-1], reverse=True)
@@ -253,13 +261,19 @@ def abuse_check(attackers):
     return {ip: e["data"] for ip, e in fresh.items() if ip in attackers}
 
 
+def scanner_name(data):
+    return data.get("domain") or data.get("isp") or "unknown"
+
+
 def abuse_line(data):
     if data is None:
         return "N/A (not checked)"
     score, reports = data["abuseConfidenceScore"], data["totalReports"]
     # whitelisted IPs (research scanners such as Censys or Palo Alto) always
     # score 0 however many reports they get
-    wl = ", whitelisted" if data.get("isWhitelisted") else ""
+    wl = ""
+    if data.get("isWhitelisted"):
+        wl = f", whitelisted research scanner: {scanner_name(data)}"
     if not reports:
         return f"{score}% (no reports{wl})"
     last = (data.get("lastReportedAt") or "")[:10] or "?"
@@ -301,9 +315,15 @@ def print_report(attackers, geo, abuse=None):
               f"{sum(s >= ABUSE_HIGH_SCORE for s in scores)}")
         print(f"  never reported:     "
               f"{sum(not d['totalReports'] for d in abuse.values())}")
-        print(f"  whitelisted:        "
-              f"{sum(bool(d.get('isWhitelisted')) for d in abuse.values())}")
+        scanners = Counter(scanner_name(d) for d in abuse.values()
+                           if d.get("isWhitelisted"))
+        print(f"  whitelisted:        {sum(scanners.values())}")
         print()
+        if scanners:
+            print("Research scanners (whitelisted by AbuseIPDB):")
+            for name, n in sorted(scanners.items(), key=lambda kv: (-kv[1], kv[0])):
+                print(f"{n:7d} {name}")
+            print()
     print("Top countries:")
     counts = Counter(geo.get(ip, {}).get("country") or na for ip in attackers)
     for country, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
