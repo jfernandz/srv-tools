@@ -279,10 +279,18 @@ cmd_sudoers() {
   local action="${1-status}"
   case "$action" in
     status)
-      if [[ -e "$SUDOERS_FILE" ]]; then
-        echo "enabled: $SUDOERS_FILE"
+      if [[ -r "${SUDOERS_FILE%/*}" ]]; then
+        if [[ -e "$SUDOERS_FILE" ]]; then
+          echo "enabled: $SUDOERS_FILE"
+        else
+          echo "disabled: members of $MC_GROUP need their password for console/send"
+        fi
+      elif sudo -n -u "$MC_USER" /usr/bin/tmux -V >/dev/null 2>&1; then
+        # /etc/sudoers.d is root-only: test what the rule grants instead
+        echo "enabled: you can run tmux as $MC_USER without a password"
       else
-        echo "disabled: members of $MC_GROUP need their password for console/send"
+        echo "unknown: ${SUDOERS_FILE%/*} is not readable by $(id -un) and sudo asks you for a password"
+        echo "(check with: sudo mcctl sudoers; or log in again if you were just added to $MC_GROUP)"
       fi
       ;;
     enable)

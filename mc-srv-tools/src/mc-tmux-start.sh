@@ -38,11 +38,20 @@ fi
 printf -v LAUNCH_CMD 'cd %q && exec %q -Xmx%s -Xms%s -jar %q nogui' \
   "$MC_SERVER_DIR" "$MC_JAVA_BIN" "$MC_XMX" "$MC_XMS" "$MC_JAR_NAME"
 
-tmux new-session -d -s "$MC_TMUX_SESSION" "$LAUNCH_CMD"
+# remain-on-exit keeps the pane around if the server dies during startup, so
+# its last output can be copied to the journal. It is set in the same tmux
+# invocation as new-session, before the server can possibly exit.
+tmux new-session -d -s "$MC_TMUX_SESSION" "$LAUNCH_CMD" \; \
+  set-option -w -t "$MC_TMUX_SESSION" remain-on-exit on
 
-# If the process exits immediately (bad path, bad jar, EULA, etc), fail loudly.
+# If the process exits immediately (bad path, bad jar, EULA, Java version,
+# permissions...), fail loudly and show why.
 sleep "$MC_STARTUP_GRACE"
-if ! tmux has-session -t "$MC_TMUX_SESSION" 2>/dev/null; then
-  echo "tmux session '$MC_TMUX_SESSION' exited during startup" >&2
+if [[ "$(tmux display-message -p -t "$MC_TMUX_SESSION" '#{pane_dead}' 2>/dev/null || echo 1)" == 1 ]]; then
+  echo "server in tmux session '$MC_TMUX_SESSION' exited during startup; last output:" >&2
+  tmux capture-pane -p -J -t "$MC_TMUX_SESSION" -S -40 2>/dev/null | sed '/^$/d' >&2 || true
+  tmux kill-session -t "$MC_TMUX_SESSION" 2>/dev/null || true
   exit 1
 fi
+# from now on a stopped server ends its session, as mc-tmux-stop.sh expects
+tmux set-option -w -t "$MC_TMUX_SESSION" remain-on-exit off
