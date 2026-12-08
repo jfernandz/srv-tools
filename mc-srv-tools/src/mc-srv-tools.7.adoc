@@ -32,6 +32,11 @@ Group=<group>
 +
 The instance directories (`MC_SERVER_DIR`) must be writable by that user.
 
+`mc-console <instance>`::
+Attaches to the tmux console of a running instance as the user it runs as:
+directly if that is you, through `sudo -u <user>` otherwise. Inside tmux it switches to the session
+instead of nesting. Detach with `Ctrl-b d`; the server keeps running.
+
 == CONFIGURATION
 
 Configuration is read from environment files:
@@ -80,11 +85,8 @@ systemctl enable --now mc@fabric_kmz.service
 Attach to the instance console:
 
 ----
-sudo -u mc tmux attach -t mc-fabric_kmz
+mc-console fabric_kmz
 ----
-
-The tmux session belongs to the user the instance runs as. If a drop-in runs the
-instances as your own user (`User=<you>`), a plain `tmux attach -t mc-fabric_kmz` is enough.
 
 == FILES
 
@@ -97,6 +99,8 @@ instances as your own user (`User=<you>`), a plain `tmux attach -t mc-fabric_kmz
 `/usr/bin/mc-tmux-start.sh`
 
 `/usr/bin/mc-tmux-stop.sh`
+
+`/usr/bin/mc-console`
 
 `/etc/default/mc/common.env`
 
