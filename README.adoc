@@ -13,7 +13,7 @@ Small systemd-based tools for a home server: a Raspberry Pi running Raspberry Pi
 |PKGBUILD (Arch)
 
 |link:mc-srv-tools/README.adoc[mc-srv-tools]
-|Runs Minecraft server instances as `mc@<instance>.service`, each in its own tmux session.
+|Runs Minecraft server instances as `mc@<instance>.service`, each in its own tmux session, managed with `mcctl`.
 |PKGBUILD (Arch)
 
 |link:p2p-tools/README.adoc[p2p-tools]

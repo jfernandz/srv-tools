@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# mcctl: manage the Minecraft instances run by mc@<instance>.service.
+#
+# An instance exists when /etc/default/mc/<instance>.env exists. Commands
+# that touch the running server (console, send, log) act as the user the
+# instance runs as (User= in mc@.service or a drop-in): directly when that
+# is the caller, through sudo (runuser as root) otherwise.
+set -euo pipefail
+
+ENV_DIR="${MCCTL_ENV_DIR:-/etc/default/mc}"
+COMMANDS=(list status console send log start stop restart enable disable create remove help)
+
+die() { echo "mcctl: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Usage: mcctl [<instance> | <command> ...]
+
+  mcctl                          list instances (same as mcctl list)
+  mcctl <instance>               attach to the instance console (same as mcctl console)
+
+  list                           configured instances: dir, user, enabled, active
+  status  <instance>             configuration summary and systemctl status
+  console <instance>             attach to the tmux console (detach with Ctrl-b d)
+  send    <instance> <command>   send one command to the server console
+  log     <instance> [-f]        last lines of logs/latest.log, -f to follow
+  start|stop|restart|enable|disable <instance> [systemctl options]
+                                 systemctl on mc@<instance>.service
+  create  <instance> --dir DIR --jar JAR [--xmx SIZE] [--xms SIZE] [--force]
+                                 write /etc/default/mc/<instance>.env
+  remove  <instance> [--yes]     disable the instance and delete its env file;
+                                 the server directory is never touched
+EOF
+}
+
+unit() { printf 'mc@%s.service' "$1"; }
+
+# Print the value of VAR for an instance, as mc-tmux-start.sh would see it.
+env_get() {
+  local inst="$1" var="$2" default="${3-}"
+  (
+    set +eu
+    [[ -r "$ENV_DIR/common.env" ]] && source "$ENV_DIR/common.env"
+    [[ -r "$ENV_DIR/$inst.env" ]] && source "$ENV_DIR/$inst.env"
+    printf '%s' "${!var:-$default}"
+  )
+}
+
+session() { env_get "$1" MC_TMUX_SESSION "mc-$1"; }
+
+run_user() {
+  local u
+  u="$(systemctl show --property=User --value "$(unit "$1")")"
+  printf '%s' "${u:-root}"
+}
+
+# Run a command as the given user.
+as_user() {
+  local user="$1"; shift
+  if [[ "$user" == "$(id -un)" ]]; then
+    "$@"
+  elif ((EUID == 0)); then
+    runuser -u "$user" -- "$@"
+  else
+    sudo -u "$user" -- "$@"
+  fi
+}
+
+instances() {
+  local f
+  for f in "$ENV_DIR"/*.env; do
+    [[ -e "$f" ]] || continue
+    f="${f##*/}"
+    [[ "$f" == common.env ]] || printf '%s\n' "${f%.env}"
+  done
+}
+
+need_instance() {
+  [[ -n "${1-}" ]] || die "missing instance name"
+  [[ -e "$ENV_DIR/$1.env" ]] || die "no such instance: $1 (no $ENV_DIR/$1.env)"
+}
+
+need_active() {
+  systemctl is-active --quiet "$(unit "$1")" || die "$(unit "$1") is not running"
+}
+
+need_root() {
+  ((EUID == 0)) || die "$1 needs root (try: sudo mcctl $1 ...)"
+}
+
+cmd_list() {
+  local inst units loaded fmt="%-20s %-9s %-9s %-8s %s\n"
+  # instances with an env file, plus mc@ units that are loaded without one
+  units="$(systemctl list-units --all --plain --no-legend 'mc@*.service' 2>/dev/null \
+    | awk '{print $1}' | sed -n 's/^mc@\(.*\)\.service$/\1/p')"
+  loaded="$( { instances; printf '%s\n' "$units"; } | sed '/^$/d' | sort -u)"
+  if [[ -z "$loaded" ]]; then
+    echo "No instances configured in $ENV_DIR (create one with: sudo mcctl create)"
+    return
+  fi
+  printf "$fmt" INSTANCE ACTIVE ENABLED USER DIR
+  while IFS= read -r inst; do
+    local dir
+    if [[ -e "$ENV_DIR/$inst.env" ]]; then
+      dir="$(env_get "$inst" MC_SERVER_DIR)"
+      [[ -d "$dir" ]] || dir="$dir (missing)"
+    else
+      dir="(no $ENV_DIR/$inst.env)"
+    fi
+    printf "$fmt" "$inst" \
+      "$(systemctl is-active "$(unit "$inst")" 2>/dev/null || true)" \
+      "$(systemctl is-enabled "$(unit "$inst")" 2>/dev/null || true)" \
+      "$(run_user "$inst")" "$dir"
+  done <<<"$loaded"
+}
+
+cmd_status() {
+  local inst="${1-}"
+  need_instance "$inst"
+  cat <<EOF
+Instance:    $inst
+Env file:    $ENV_DIR/$inst.env
+Server dir:  $(env_get "$inst" MC_SERVER_DIR)
+Jar:         $(env_get "$inst" MC_JAR_NAME)
+Heap:        -Xms$(env_get "$inst" MC_XMS 4G) -Xmx$(env_get "$inst" MC_XMX 4G)
+Runs as:     $(run_user "$inst")
+Console:     tmux session $(session "$inst") (mcctl $inst)
+
+EOF
+  systemctl status --no-pager "$(unit "$inst")" || true
+}
+
+cmd_console() {
+  local inst="${1-}" user sess
+  need_instance "$inst"
+  need_active "$inst"
+  user="$(run_user "$inst")"
+  sess="$(session "$inst")"
+  if [[ "$user" == "$(id -un)" && -n "${TMUX:-}" ]]; then
+    exec tmux switch-client -t "$sess"   # already inside tmux: don't nest
+  fi
+  as_user "$user" tmux attach-session -t "$sess"
+}
+
+cmd_send() {
+  local inst="${1-}"
+  need_instance "$inst"
+  shift
+  (($#)) || die "usage: mcctl send <instance> <command>"
+  need_active "$inst"
+  local user sess
+  user="$(run_user "$inst")"
+  sess="$(session "$inst")"
+  as_user "$user" tmux send-keys -t "$sess" -l -- "$*"
+  as_user "$user" tmux send-keys -t "$sess" Enter
+}
+
+cmd_log() {
+  local inst="${1-}" follow=()
+  need_instance "$inst"
+  [[ "${2-}" == -f ]] && follow=(-f)
+  local log
+  log="$(env_get "$inst" MC_SERVER_DIR)/logs/latest.log"
+  as_user "$(run_user "$inst")" tail -n 50 "${follow[@]}" -- "$log"
+}
+
+cmd_systemctl() {
+  local action="$1" inst="${2-}"
+  need_instance "$inst"
+  shift 2
+  exec systemctl "$action" "$@" "$(unit "$inst")"
+}
+
+cmd_create() {
+  local inst="${1-}" dir="" jar="" xmx="" xms="" force=0
+  [[ -n "$inst" ]] || die "usage: mcctl create <instance> --dir DIR --jar JAR [--xmx SIZE] [--xms SIZE] [--force]"
+  shift
+  while (($#)); do
+    case "$1" in
+      --dir) dir="${2-}"; shift 2 ;;
+      --jar) jar="${2-}"; shift 2 ;;
+      --xmx) xmx="${2-}"; shift 2 ;;
+      --xms) xms="${2-}"; shift 2 ;;
+      --force) force=1; shift ;;
+      *) die "create: unknown option $1" ;;
+    esac
+  done
+  [[ "$inst" =~ ^[A-Za-z0-9_-]+$ ]] || die "instance names may only contain letters, digits, _ and -"
+  [[ "$inst" != common ]] || die "'common' is reserved for common.env"
+  local c
+  for c in "${COMMANDS[@]}"; do
+    [[ "$inst" != "$c" ]] || die "'$inst' is a mcctl command; pick another name"
+  done
+  [[ -n "$dir" && -n "$jar" ]] || die "create needs --dir and --jar"
+  # the env file is read by both bash and systemd (EnvironmentFile=), which
+  # quote differently: only accept values that need no quoting at all
+  local v
+  for v in "$dir" "$jar"; do
+    [[ "$v" =~ ^[A-Za-z0-9_./+:@-]+$ ]] || die "unsupported characters in '$v' (spaces, quotes...)"
+  done
+  for v in "$xmx" "$xms"; do
+    [[ -z "$v" || "$v" =~ ^[0-9]+[KMGkmg]?$ ]] || die "invalid heap size '$v' (e.g. 4G, 2048M)"
+  done
+  need_root create
+  local env="$ENV_DIR/$inst.env"
+  [[ ! -e "$env" || $force == 1 ]] || die "$env already exists (use --force to overwrite)"
+  [[ -d "$dir" ]] || die "server directory not found: $dir"
+  [[ -f "$dir/$jar" ]] || die "jar not found: $dir/$jar"
+  local user
+  user="$(run_user "$inst")"
+  runuser -u "$user" -- test -w "$dir" \
+    || die "$dir is not writable by $user, the user $(unit "$inst") runs as (chown -R $user: $dir?)"
+
+  install -d -m 0755 "$ENV_DIR"
+  {
+    echo "# $(unit "$inst"), written by mcctl create on $(date +%F)"
+    echo "MC_SERVER_DIR=$dir"
+    echo "MC_JAR_NAME=$jar"
+    [[ -z "$xmx" ]] || echo "MC_XMX=$xmx"
+    [[ -z "$xms" ]] || echo "MC_XMS=$xms"
+  } > "$env.tmp"
+  chmod 0644 "$env.tmp"
+  mv "$env.tmp" "$env"
+  echo "Wrote $env"
+  if ! grep -qs '^eula=true' "$dir/eula.txt"; then
+    echo "Note: $dir/eula.txt does not accept the Minecraft EULA yet (eula=true); the server will not start without it."
+  fi
+  echo "Start it with: sudo mcctl enable $inst --now"
+}
+
+cmd_remove() {
+  local inst="${1-}"
+  need_instance "$inst"
+  need_root remove
+  if [[ "${2-}" != --yes ]]; then
+    read -r -p "Disable $(unit "$inst") and delete $ENV_DIR/$inst.env? The server directory is kept. [y/N] " ans
+    [[ "$ans" == [yY]* ]] || die "aborted"
+  fi
+  systemctl disable --now "$(unit "$inst")" 2>/dev/null || true
+  rm -f -- "$ENV_DIR/$inst.env"
+  echo "Removed $inst; its server directory was not touched."
+}
+
+main() {
+  local cmd="${1-list}"
+  (($#)) && shift
+  case "$cmd" in
+    list) cmd_list ;;
+    status) cmd_status "$@" ;;
+    console) cmd_console "$@" ;;
+    send) cmd_send "$@" ;;
+    log) cmd_log "$@" ;;
+    start|stop|restart|enable|disable) cmd_systemctl "$cmd" "$@" ;;
+    create) cmd_create "$@" ;;
+    remove) cmd_remove "$@" ;;
+    help|-h|--help) usage ;;
+    -*) usage >&2; exit 1 ;;
+    *) cmd_console "$cmd" ;;
+  esac
+}
+
+main "$@"

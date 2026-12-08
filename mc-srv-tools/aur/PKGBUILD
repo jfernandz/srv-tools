@@ -29,7 +29,8 @@ url='https://github.com/jfernandz/srv-tools'
 license=('GPL-3.0-or-later')
 depends=('bash' 'systemd' 'tmux' 'java-runtime-headless')
 makedepends=('asciidoctor' 'git')
-optdepends=('sudo: mc-console for instances that run as another user')
+optdepends=('sudo: mcctl console/send/log for instances that run as another user'
+            'bash-completion: tab completion for mcctl')
 install="$pkgname.install"
 
 prepare() {
@@ -50,7 +51,8 @@ package() {
 
   install -m0755 src/mc-tmux-start.sh "$pkgdir/usr/bin/mc-tmux-start.sh"
   install -m0755 src/mc-tmux-stop.sh "$pkgdir/usr/bin/mc-tmux-stop.sh"
-  install -m0755 src/mc-console "$pkgdir/usr/bin/mc-console"
+  install -m0755 src/mcctl "$pkgdir/usr/bin/mcctl"
+  install -Dm0644 src/mcctl.bash-completion "$pkgdir/usr/share/bash-completion/completions/mcctl"
 
   sed 's|/usr/local/bin/|/usr/bin/|g' src/mc@.service > "$srcdir/mc@.service.pkg"
 

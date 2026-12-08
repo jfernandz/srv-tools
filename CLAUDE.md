@@ -19,7 +19,7 @@ Every tool follows the same shape:
 | Tool | What it does | Packaging |
 |------|--------------|-----------|
 | `backup-tools` | Config-driven backup units (`backup@.service`) + remote fetcher | AUR |
-| `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`) | AUR |
+| `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`), managed with `mcctl` | AUR |
 | `p2p-tools` | Syncs ProtonVPN NAT-PMP forwarded ports into aMule / Transmission | Makefile (Pi) |
 | `health-tools` | Pi temperature / throttling log + Telegram alerts (timer, every 5 min) | Makefile (Pi) |
 | `sec-tools` | `locate-attackers.py`: per-IP report of sshguard attackers (offline geolocation, optional AbuseIPDB check) | none (plain script) |

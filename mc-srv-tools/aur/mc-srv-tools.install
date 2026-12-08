@@ -8,13 +8,13 @@ Instances run as the "mc" system user (home /var/lib/mc). To use another
 user: systemctl edit mc@.service  ->  [Service] User=<user> Group=<group>
 
 Next steps:
-  1. Copy env examples from:
-     /usr/share/doc/mc-srv-tools/examples/
-     to /etc/default/mc/common.env and /etc/default/mc/<instance>.env
-  2. Enable an instance:
-     sudo systemctl enable --now mc@<instance>.service
-  3. Open its console (detach with Ctrl-b d):
-     mc-console <instance>
+  1. Put the server in a directory the instance user can write, e.g.
+     /var/lib/mc/<instance>, and accept the EULA (eula.txt: eula=true)
+  2. sudo mcctl create <instance> --dir <dir> --jar <server.jar>
+  3. sudo mcctl enable <instance> --now
+  4. mcctl <instance>     (console; detach with Ctrl-b d)
+  Shared defaults: /etc/default/mc/common.env
+  (examples in /usr/share/doc/mc-srv-tools/examples/)
 
 MSG
 }

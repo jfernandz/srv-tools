@@ -1,0 +1,25 @@
+# bash completion for mcctl
+_mcctl() {
+  local cur="${COMP_WORDS[COMP_CWORD]}" env_dir="${MCCTL_ENV_DIR:-/etc/default/mc}"
+  local commands="list status console send log start stop restart enable disable create remove help"
+  local instances f
+  for f in "$env_dir"/*.env; do
+    [[ -e "$f" ]] || continue
+    f="${f##*/}"; [[ "$f" == common.env ]] || instances+=" ${f%.env}"
+  done
+  if ((COMP_CWORD == 1)); then
+    COMPREPLY=($(compgen -W "$commands $instances" -- "$cur"))
+  elif ((COMP_CWORD == 2)); then
+    case "${COMP_WORDS[1]}" in
+      list|help|create) ;;
+      *) COMPREPLY=($(compgen -W "$instances" -- "$cur")) ;;
+    esac
+  elif [[ "${COMP_WORDS[1]}" == create ]]; then
+    case "${COMP_WORDS[COMP_CWORD-1]}" in
+      --dir) COMPREPLY=($(compgen -d -- "$cur")) ;;
+      --jar) COMPREPLY=($(compgen -f -X '!*.jar' -- "$cur")) ;;
+      *) COMPREPLY=($(compgen -W "--dir --jar --xmx --xms --force" -- "$cur")) ;;
+    esac
+  fi
+}
+complete -F _mcctl mcctl

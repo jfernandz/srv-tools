@@ -27,10 +27,28 @@ Group=<group>
 +
 The instance directories (`MC_SERVER_DIR`) must be writable by that user.
 
-`mc-console <instance>`::
-Attaches to the tmux console of a running instance as the user it runs as:
-directly if that is you, through `sudo -u <user>` otherwise. Inside tmux it switches to the session
-instead of nesting. Detach with `Ctrl-b d`; the server keeps running.
+`mcctl`::
+Manages the instances. An instance exists when `/etc/default/mc/<instance>.env` exists.
++
+----
+mcctl                          list instances (same as mcctl list)
+mcctl <instance>               attach to the instance console (same as mcctl console)
+mcctl list                     configured instances: active, enabled, user, dir
+mcctl status  <instance>       configuration summary and systemctl status
+mcctl console <instance>       attach to the tmux console (detach with Ctrl-b d)
+mcctl send    <instance> <cmd> send one command to the server console
+mcctl log     <instance> [-f]  last lines of logs/latest.log, -f to follow
+mcctl start|stop|restart|enable|disable <instance> [systemctl options]
+mcctl create  <instance> --dir DIR --jar JAR [--xmx SIZE] [--xms SIZE] [--force]
+mcctl remove  <instance> [--yes]
+----
++
+`console`, `send` and `log` act as the user the instance runs as: directly if that is you,
+through `sudo -u <user>` otherwise. Inside tmux, `console` switches to the session instead of
+nesting. Subcommand names take precedence over instance names, so `create` refuses them.
+`create` (root) only writes the env file after checking the directory, the jar and that the
+instance user can write the directory; it does not download servers. `remove` (root) disables
+the unit and deletes the env file, never the server directory.
 
 == Configuration
 
@@ -71,16 +89,19 @@ Seconds to wait for graceful stop before failing stop operation.
 
 == Examples
 
-Enable and start one instance named `fabric_kmz`:
+Create, start and inspect an instance named `fabric_kmz`:
 
 ----
-systemctl enable --now mc@fabric_kmz.service
+sudo mcctl create fabric_kmz --dir /var/lib/mc/fabric_kmz --jar fabric-server-launch.jar --xmx 6G
+sudo mcctl enable fabric_kmz --now
+mcctl
 ----
 
-Attach to the instance console:
+Attach to its console, or send it a single command:
 
 ----
-mc-console fabric_kmz
+mcctl fabric_kmz
+mcctl send fabric_kmz say Restarting in 5 minutes
 ----
 
 == Files
@@ -95,7 +116,7 @@ mc-console fabric_kmz
 
 `/usr/bin/mc-tmux-stop.sh`
 
-`/usr/bin/mc-console`
+`/usr/bin/mcctl`
 
 `/etc/default/mc/common.env`
 
