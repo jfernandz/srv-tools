@@ -62,6 +62,6 @@ package() {
     -a "mansource=${pkgname} ${pkgver}" \
     -o "$srcdir/mc-srv-tools.7" \
     src/mc-srv-tools.7.adoc
-  gzip -n -9 "$srcdir/mc-srv-tools.7"
+  gzip -nf -9 "$srcdir/mc-srv-tools.7"
   install -m0644 "$srcdir/mc-srv-tools.7.gz" "$pkgdir/usr/share/man/man7/mc-srv-tools.7.gz"
 }
