@@ -25,7 +25,7 @@ Small systemd-based tools for a home server: a Raspberry Pi running Raspberry Pi
 |Makefile
 
 |`sec-tools`
-|`locate-attackers.sh`: summarizes the IPs sshguard has blocked, from the journal (`--since` supported).
+|`locate-attackers.py`: per-IP report of the attackers sshguard has seen, with offline geolocation (DB-IP Lite) and an optional AbuseIPDB check (`--check`, `--since` supported).
 |Plain script
 |===
 

@@ -6,6 +6,11 @@ geolocates every IP offline against the DB-IP Lite databases
 (https://db-ip.com, CC BY 4.0, published monthly).
 
 Needs the `maxminddb` module (Arch: python-maxminddb, Debian: python3-maxminddb).
+
+With --check, each IP is also looked up in AbuseIPDB (abuse confidence score
+and report count). That needs an API key in $ABUSEIPDB_API_KEY or in
+~/.config/srv-tools/abuseipdb.key. Results are cached for 7 days, so runs
+past the free daily quota (1,000 checks) fill in the rest on later days.
 """
 
 import argparse
@@ -17,15 +22,27 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 DB_KINDS = ("city", "asn")
 DB_MAX_AGE_DAYS = 30
 DB_URL = "https://download.db-ip.com/free/dbip-{kind}-lite-{month}.mmdb.gz"
+
+USER_AGENT = "srv-tools"
+
+ABUSE_CHECK_URL = "https://api.abuseipdb.com/api/v2/check"
+ABUSE_MAX_AGE_DAYS = 90     # report window AbuseIPDB looks at
+ABUSE_CACHE_TTL_DAYS = 7
+ABUSE_HIGH_SCORE = 75
+ABUSE_WORKERS = 4
 
 ATTACK_RE = re.compile(r'^Attack from "([^"]+)"')
 BLOCK_RE = re.compile(r'^Blocking "([^"/]+)/\d+"')
@@ -112,7 +129,7 @@ def ensure_databases(db_dir):
         print(f"Downloading dbip-{kind}-lite database...", file=sys.stderr)
         try:
             # db-ip.com answers 403 to the default "Python-urllib" User-Agent
-            req = urllib.request.Request(url, headers={"User-Agent": "srv-tools"})
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as resp, \
                     gzip.GzipFile(fileobj=resp) as gz, open(tmp, "wb") as out:
                 shutil.copyfileobj(gz, out)
@@ -155,7 +172,102 @@ def geolocate(ips, db_paths):
     return geo
 
 
-def print_report(attackers, geo):
+def load_api_key():
+    key = os.environ.get("ABUSEIPDB_API_KEY")
+    if not key:
+        xdg = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        path = Path(xdg) / "srv-tools/abuseipdb.key"
+        try:
+            key = path.read_text().strip()
+        except OSError:
+            die(f"no AbuseIPDB API key: set ABUSEIPDB_API_KEY or create {path}")
+    return key
+
+
+def abuse_cache_path():
+    xdg = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(xdg) / "srv-tools/abuseipdb-check.json"
+
+
+def abuse_check(attackers):
+    """Return {ip: AbuseIPDB check data} for as many IPs as the quota allows.
+
+    Cached entries younger than ABUSE_CACHE_TTL_DAYS are reused. Uncached IPs
+    are queried most recent attacker first; on HTTP 429 (daily quota used up)
+    querying stops and the rest are left unchecked.
+    """
+    cache_file = abuse_cache_path()
+    try:
+        cache = json.loads(cache_file.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    now = time.time()
+    fresh = {ip: e for ip, e in cache.items()
+             if now - e["fetched"] < ABUSE_CACHE_TTL_DAYS * 86400}
+
+    pending = sorted((a for a in attackers.values() if a.ip not in fresh),
+                     key=lambda a: a.attacks[-1], reverse=True)
+    if pending:
+        key = load_api_key()
+        quota_hit = threading.Event()
+        errors = Counter()
+
+        def query(ip):
+            if quota_hit.is_set():
+                return ip, None
+            qs = urllib.parse.urlencode(
+                {"ipAddress": ip, "maxAgeInDays": ABUSE_MAX_AGE_DAYS})
+            req = urllib.request.Request(f"{ABUSE_CHECK_URL}?{qs}", headers={
+                "Key": key, "Accept": "application/json", "User-Agent": USER_AGENT})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    return ip, json.load(resp)["data"]
+            except urllib.error.HTTPError as e:
+                if e.code == 429:
+                    quota_hit.set()
+                else:
+                    errors[f"HTTP {e.code}"] += 1
+                    if e.code in (401, 403):
+                        quota_hit.set()  # bad key: no point going on
+            except (OSError, ValueError, KeyError) as e:
+                errors[type(e).__name__] += 1
+            return ip, None
+
+        print(f"Checking {len(pending)} IPs in AbuseIPDB...", file=sys.stderr)
+        with ThreadPoolExecutor(ABUSE_WORKERS) as pool:
+            for ip, data in pool.map(query, (a.ip for a in pending)):
+                if data is not None:
+                    fresh[ip] = {"fetched": now, "data": data}
+
+        if quota_hit.is_set() and not errors:
+            unchecked = sum(a.ip not in fresh for a in pending)
+            warn(f"AbuseIPDB daily quota used up, {unchecked} IPs left unchecked")
+        for err, n in errors.items():
+            warn(f"AbuseIPDB check failed for {n} IPs: {err}")
+
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(fresh))
+        tmp.replace(cache_file)
+
+    return {ip: e["data"] for ip, e in fresh.items() if ip in attackers}
+
+
+def abuse_line(data):
+    if data is None:
+        return "N/A (not checked)"
+    score, reports = data["abuseConfidenceScore"], data["totalReports"]
+    # whitelisted IPs (research scanners such as Censys or Palo Alto) always
+    # score 0 however many reports they get
+    wl = ", whitelisted" if data.get("isWhitelisted") else ""
+    if not reports:
+        return f"{score}% (no reports{wl})"
+    last = (data.get("lastReportedAt") or "")[:10] or "?"
+    return (f"{score}% ({reports} reports from {data['numDistinctUsers']} "
+            f"users, last {last}{wl})")
+
+
+def print_report(attackers, geo, abuse=None):
     na = "N/A"
     for a in attackers.values():
         g = geo.get(a.ip, {})
@@ -164,6 +276,8 @@ def print_report(attackers, geo):
         print(f"City:        {g.get('city') or na}")
         print(f"Region:      {g.get('region') or na}")
         print(f"Company:     {g.get('company') or na}")
+        if abuse is not None:
+            print(f"Abuse score: {abuse_line(abuse.get(a.ip))}")
         print()
         print(f"Attacks:      {len(a.attacks)}")
         if a.attacks:
@@ -179,6 +293,17 @@ def print_report(attackers, geo):
     print("==========================")
     print(f"Total unique attackers: {len(attackers)}")
     print()
+    if abuse is not None:
+        scores = [d["abuseConfidenceScore"] for d in abuse.values()]
+        print("AbuseIPDB:")
+        print(f"  checked:            {len(abuse)} of {len(attackers)}")
+        print(f"  score >= {ABUSE_HIGH_SCORE}%:       "
+              f"{sum(s >= ABUSE_HIGH_SCORE for s in scores)}")
+        print(f"  never reported:     "
+              f"{sum(not d['totalReports'] for d in abuse.values())}")
+        print(f"  whitelisted:        "
+              f"{sum(bool(d.get('isWhitelisted')) for d in abuse.values())}")
+        print()
     print("Top countries:")
     counts = Counter(geo.get(ip, {}).get("country") or na for ip in attackers)
     for country, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
@@ -189,11 +314,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--since", help="only journal entries since this time "
                         "(any value journalctl --since accepts)")
+    parser.add_argument("--check", action="store_true",
+                        help="also look up each IP in AbuseIPDB (needs an API key)")
     args = parser.parse_args()
 
     attackers = read_journal(args.since)
     geo = geolocate(attackers, ensure_databases(default_db_dir())) if attackers else {}
-    print_report(attackers, geo)
+    abuse = abuse_check(attackers) if args.check and attackers else None
+    print_report(attackers, geo, abuse)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,8 @@ Reports are saved by hand next to the script as `attachs_<date>_<time>.txt` (`*.
 - db-ip.com answers 403 to the default `Python-urllib` User-Agent, so the script sends its own.
 - Web APIs (ipinfo.io) were dropped: ~1,500 unique IPs exceed the free rate limits.
 
-### Planned: AbuseIPDB
-- Phase 2: `--check` — enrich each IP with AbuseIPDB's abuse confidence score and report count.
-- Phase 3: report our attackers (categories 18 Brute-Force + 22 SSH), dry-run by default, local state so the same IP is not re-reported (AbuseIPDB rejects repeats within 15 min), possibly from a systemd timer.
+### AbuseIPDB
+- `--check` (done): adds an `Abuse score:` line per IP (confidence score, reports, distinct users, whitelisted) and an AbuseIPDB summary. Results are cached 7 days in `${XDG_CACHE_HOME:-~/.cache}/srv-tools/abuseipdb-check.json`; uncached IPs are queried most recent first, and on HTTP 429 the run stops querying and leaves the rest unchecked. The free quota is 1,000 checks/day, fewer than the ~1,500 IPs in the journal, so a full check takes two days to fill the cache.
+- About a quarter of our attackers are research scanners (Palo Alto, Infrawatch, ...) that AbuseIPDB whitelists: they always score 0 and are not worth reporting.
+- Planned, phase 3: report our attackers (categories 18 Brute-Force + 22 SSH), dry-run by default, local state so the same IP is not re-reported (AbuseIPDB rejects repeats within 15 min), possibly from a systemd timer.
 - The API key is read from `ABUSEIPDB_API_KEY` or `~/.config/srv-tools/abuseipdb.key` (mode 600). Never put it in the repo or in the chat.
