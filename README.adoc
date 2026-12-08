@@ -10,19 +10,19 @@ Small systemd-based tools for a home server: a Raspberry Pi running Raspberry Pi
 
 |link:backup-tools/README.adoc[backup-tools]
 |Config-driven backups: generates `backup@` systemd timers from a YAML/JSON config, runs them, and fetches backups from a remote host over SSH.
-|PKGBUILD (Arch)
+|Makefile, PKGBUILD
 
 |link:mc-srv-tools/README.adoc[mc-srv-tools]
 |Runs Minecraft server instances as `mc@<instance>.service`, each in its own tmux session, managed with `mcctl`.
-|PKGBUILD (Arch)
+|Makefile, PKGBUILD
 
 |link:p2p-tools/README.adoc[p2p-tools]
 |Keeps the ProtonVPN NAT-PMP forwarded ports synced into aMule and Transmission.
-|Makefile
+|Makefile, PKGBUILD
 
 |link:health-tools/README.adoc[health-tools]
 |Logs the Pi's temperature and throttling state every 5 minutes and sends Telegram alerts.
-|Makefile
+|Makefile, PKGBUILD
 
 |`sec-tools`
 |`locate-attackers.py`: per-IP report of the attackers sshguard has seen, with offline geolocation (DB-IP Lite) and an optional AbuseIPDB check (`--check`, `--since` supported).
@@ -31,18 +31,21 @@ Small systemd-based tools for a home server: a Raspberry Pi running Raspberry Pi
 
 == Installing
 
-Makefile tools (on the Pi)::
+Every packaged tool has a `pkg/Makefile` and an `aur/PKGBUILD`. The Makefile is the single list of what gets installed where; the PKGBUILD just calls it, so both install the same files. Shared rules live in `mk/common.mk`.
+
+By hand (Debian, Raspberry Pi OS, any systemd distribution)::
 +
 [source,bash]
 ----
 cd <tool>/pkg
-sudo make install enable
+sudo make install setup
+sudo make enable
 ----
 +
-Scripts go to `/usr/local/bin`, units to `/etc/systemd/system` and settings to `/etc/default/<name>.env`. See each tool's README for its settings and extra targets.
+`install` only copies files: scripts to `/usr/local/bin`, units to `/etc/systemd/system`, examples, man pages and completions under `/usr/local/share`. `setup` does what is local to the machine: creates the settings files from the examples (never overwriting them; secrets get mode 0600), writes systemd drop-ins, checks dependencies and reloads systemd. `enable` exists for the tools with a service or timer of their own. `uninstall` removes the installed files and keeps the local settings. `DESTDIR` and `PREFIX` are honoured. See each tool's README for its settings and extra targets.
 
-PKGBUILD tools (on Arch)::
-Build the package from `<tool>/aur/PKGBUILD` (`makepkg -si` in that directory). It is built from the files of the checkout, nothing is downloaded, and its version comes from git: `0.4.0` on the `backup-tools-v0.4.0` tag, `0.4.0.r3.gabc1234` three commits to the tool later. Uncommitted changes in the tool are refused. These packages are for personal use and are not published to the AUR.
+Arch::
+`makepkg -si` in `<tool>/aur`, then `sudo make -C <tool>/pkg setup` for the tools whose post-install message asks for it. The package runs `make install` with `PREFIX=/usr` (files under `/usr/bin`, `/usr/lib/systemd/system`, ...). It is built from the files of the checkout, nothing is downloaded, and its version comes from git (`mk/git-version.sh`): `0.4.0` on the `backup-tools-v0.4.0` tag, `0.4.0.r3.gabc1234` three commits to the tool (or to `mk/`) later. Uncommitted changes in the tool or in `mk/` are refused. These packages are for personal use and are not published to the AUR.
 
 == Versioning
 

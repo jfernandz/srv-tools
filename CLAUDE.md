@@ -12,23 +12,25 @@ Every tool follows the same shape:
 <tool>/
   README.adoc        # user docs (AsciiDoc)
   src/               # scripts, systemd units, *.env.example, optional <tool>.7.adoc man page
-  pkg/Makefile       # Debian/Pi install (Makefile-packaged tools)
-  aur/PKGBUILD       # personal Arch package, built from this checkout
+  pkg/Makefile       # what gets installed where; includes ../../mk/common.mk
+  aur/PKGBUILD       # personal Arch package: calls pkg/Makefile with PREFIX=/usr
 ```
+
+`mk/common.mk` holds the shared rules (install/uninstall/build of man pages and units, systemctl targets) and `mk/git-version.sh` the version derived from git.
 
 | Tool | What it does | Packaging |
 |------|--------------|-----------|
-| `backup-tools` | Config-driven backup units (`backup@.service`) + remote fetcher | AUR |
-| `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`), managed with `mcctl` | AUR |
-| `p2p-tools` | Syncs ProtonVPN NAT-PMP forwarded ports into aMule / Transmission | Makefile (Pi) |
-| `health-tools` | Pi temperature / throttling log + Telegram alerts (timer, every 5 min) | Makefile (Pi) |
+| `backup-tools` | Config-driven backup units (`backup@.service`) + remote fetcher | Makefile + PKGBUILD |
+| `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`), managed with `mcctl` | Makefile + PKGBUILD |
+| `p2p-tools` | Syncs ProtonVPN NAT-PMP forwarded ports into aMule / Transmission | Makefile + PKGBUILD |
+| `health-tools` | Pi temperature / throttling log + Telegram alerts (timer, every 5 min) | Makefile + PKGBUILD |
 | `sec-tools` | `locate-attackers.py`: per-IP report of sshguard attackers (offline geolocation, optional AbuseIPDB check) | none (plain script) |
 
 ## Conventions
 
 - **Commits**: `<tool>: <short description>` (e.g. `health-tools: add ...`). One tool per commit where possible.
 - **Tags**: every release of a tool gets a lightweight tag `<tool>-v<semver>` on the release commit (e.g. `backup-tools-v0.4.0`). A new tool starts at `v0.1.0`. The Arch packages under `aur/` are personal and not published to the AUR: their `package()` copies files straight from the checkout (`cd "$startdir/.."`, no `source=()`, nothing downloaded), so what gets installed is exactly the reviewed working tree. `pkgver` is never edited by hand: it is computed from git as the last `<tool>-v<semver>` tag plus `.r<N>.g<hash>` when N commits since then touched the tool (Arch VCS convention, sorts correctly with `vercmp`), and `prepare()` refuses to build with uncommitted changes in the tool. A release is just: commit, tag `<tool>-v<semver>`, push. `pkgrel` stays 1 unless only the PKGBUILD changes for an already-tagged version. If a tool is ever published to the AUR, its AUR PKGBUILD must download the tag tarball with a pinned `sha256sums` (never `'SKIP'`), computed after the tag is pushed. The old repo-wide tags `v0.1.0` / `v0.1.1` predate this scheme; don't add new ones like them.
-- **Install locations** (Makefile tools): scripts in `/usr/local/bin`, units in `/etc/systemd/system`, env files in `/etc/default/<name>.env`. Makefiles provide `install`, `uninstall`, `reload`, `enable`, `disable` (+ tool-specific targets), and are run from `<tool>/pkg` with `sudo make ...`.
+- **Makefiles**: a tool's `pkg/Makefile` lists its files (`SCRIPTS`, `UNITS`, `EXAMPLES`, `MANPAGES`, ...) and includes `mk/common.mk`. `make install` only copies files and honours `DESTDIR`/`PREFIX` (default `/usr/local`: scripts in `/usr/local/bin`, units in `/etc/systemd/system`; the PKGBUILD uses `PREFIX=/usr`). Units say `@BINDIR@` where the script path goes; `make` fills it in. Everything local to the machine goes in the tool's `setup` target, never in `install`: env files in `/etc/default/<name>.env` (via `$(call env_file,...)`), drop-ins under `/etc/systemd/system`, dependency checks, `daemon-reload`. Other targets: `uninstall` (keeps local settings), `reload`, and `enable`/`disable`/`start`/`stop`/`restart` when `MAIN_UNIT` is set. Run from `<tool>/pkg` with `sudo make ...`; test with `make DESTDIR=<tmp> install setup`.
 - **Env files with secrets** (e.g. Telegram tokens): install as `0600` and never overwrite an existing one on reinstall (`test -e "$dest" || install ...`). Never commit real values; only `*.env.example`. Tools run by hand as a user read their keys from an env var or a `0600` file under `~/.config/srv-tools/` (e.g. `abuseipdb.key`). The repo is public on GitHub.
 - **Scripts**: bash with `set -u` and `set -o pipefail` (or `set -euo pipefail`); clean up temp files on failure paths. Keep tokens out of command lines (e.g. pass curl the URL via `-K -` on stdin) so they don't show in `ps`. Python is fine when bash gets awkward (parsing, HTTP/JSON APIs): standard library plus distro-packaged modules only (`python-*` on Arch, `python3-*` on Debian), no pip.
 - **systemd units**: harden with `NoNewPrivileges`, `ProtectSystem=strict` + explicit `ReadWritePaths=`, `ProtectKernel*`, `RestrictSUIDSGID`, etc. Only relax what the tool needs and say why in a comment (e.g. no `PrivateDevices` when `vcgencmd` needs `/dev/vcio`). Oneshot units that keep state between runs use `RuntimeDirectory=` + `RuntimeDirectoryPreserve=yes`.
