@@ -4,10 +4,10 @@ post_install() {
 
 p2p-tools installed. Configure it from the srv-tools checkout:
 
-  1. sudo make -C <srv-tools>/p2p-tools/pkg setup
-     (creates /etc/default/proton-p2p-port-sync.env; set AMULE_USER and
-     TRANSMISSION_USER in it and run setup again to write the drop-ins)
-  2. sudo systemctl enable --now proton-p2p-port-sync.service
+  1. sudoedit /etc/default/proton-p2p-port-sync.env
+     (set AMULE_USER and TRANSMISSION_USER)
+  2. sudo make -C <srv-tools>/p2p-tools/pkg setup   (writes the drop-ins)
+  3. sudo systemctl enable --now proton-p2p-port-sync.service
 
 MSG
 }

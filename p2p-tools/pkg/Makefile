@@ -4,6 +4,7 @@ SCRIPTS   := proton-p2p-port-sync.sh
 UNITS     := proton-p2p-port-sync.service
 MAIN_UNIT := proton-p2p-port-sync.service
 EXAMPLES  := proton-p2p-port-sync.env.example
+CONFIGS    = proton-p2p-port-sync.env.example:$(ENV_DIR)/proton-p2p-port-sync.env:0644
 
 include ../../mk/common.mk
 
@@ -37,7 +38,6 @@ deps:
 # drop-ins (config dirs the service may write, user that transmission-daemon
 # runs as). Run setup again after changing them.
 setup: deps
-	$(call env_file,proton-p2p-port-sync.env.example,$(ENV_DEST),0644)
 	@set -e; . "$(DESTDIR)$(ENV_DEST)"; \
 	for var in AMULE_USER TRANSMISSION_USER; do \
 		eval "user=\$${$$var:-}"; \

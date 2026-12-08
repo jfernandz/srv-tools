@@ -35,7 +35,7 @@ Example environment file, installed as `/etc/default/proton-p2p-port-sync.env`.
 `make install` installs the script and the unit; `make setup` creates the environment file and writes the systemd drop-ins described below.
 
 `aur/PKGBUILD`::
-Arch package (`makepkg -si` in `aur/`), which runs `make install`; run `sudo make -C pkg setup` afterwards.
+Arch package (`makepkg -si` in `aur/`): `make install` plus the env file; run `sudo make -C pkg setup` afterwards for the drop-ins.
 
 == Proton WireGuard Setup
 
@@ -111,7 +111,7 @@ sudoedit /etc/default/proton-p2p-port-sync.env      # set AMULE_USER and TRANSMI
 sudo make setup                                     # writes the drop-ins
 ----
 
-On Arch, `makepkg -si` in `aur/` replaces `make install`; `setup` is the same.
+On Arch, `makepkg -si` in `aur/` replaces `make install` and also ships the env file (pacman keeps your edits): set the users in it, then run `sudo make -C pkg setup` once for the drop-ins.
 
 The env file is never overwritten. From it, `make setup` writes three systemd drop-ins:
 
