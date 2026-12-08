@@ -27,7 +27,7 @@ pkgdesc='Templated systemd + tmux Minecraft server manager'
 arch=('any')
 url='https://github.com/jfernandz/srv-tools'
 license=('GPL-3.0-or-later')
-depends=('bash' 'systemd' 'tmux' 'java-runtime-headless')
+depends=('bash' 'systemd' 'tmux' 'java-runtime-headless' 'acl')
 makedepends=('asciidoctor' 'git')
 optdepends=('sudo: mcctl console/send/log for instances that run as another user'
             'bash-completion: tab completion for mcctl')

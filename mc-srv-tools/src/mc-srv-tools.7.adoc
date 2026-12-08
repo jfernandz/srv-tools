@@ -46,6 +46,8 @@ mcctl log     <instance> [-f]  last lines of logs/latest.log, -f to follow
 mcctl start|stop|restart|enable|disable <instance> [systemctl options]
 mcctl create  <instance> --dir DIR --jar JAR [--xmx SIZE] [--xms SIZE] [--force]
 mcctl remove  <instance> [--yes]
+mcctl fix-perms [DIR...]
+mcctl sudoers [status|enable|disable]
 ----
 +
 `console`, `send` and `log` act as the user the instance runs as: directly if that is you,
@@ -102,24 +104,28 @@ whatever the server creates stays group-writable too. To let a user manage the i
 sudo usermod -aG mc <user>        # log in again afterwards
 ----
 
-Server directories moved in from elsewhere need their ownership and modes fixed once, plus a
-default ACL so files created by group members are group-writable whatever their umask:
+Server directories moved in from elsewhere need their ownership and modes fixed once:
 
 ----
-sudo chown -R mc:mc /var/lib/mc
-sudo chmod -R u+rwX,g+rwX,o-rwx /var/lib/mc
-sudo find /var/lib/mc -type d -exec chmod g+s {} + -exec setfacl -d -m u::rwx,g::rwx,o::- {} +
+sudo mcctl fix-perms              # /var/lib/mc, or: sudo mcctl fix-perms DIR...
 ----
+
+It sets `mc:mc`, group read/write (`g+rwX`, so directories and scripts end up `770`, other files
+`660`), no access for others, setgid directories, and a default ACL so files created by group
+members are group-writable whatever their umask.
 
 `mcctl console` and `send` go through `sudo -u mc`, because the tmux session belongs to `mc`.
-To let the group do that without a password, add a sudoers rule (`sudo visudo -f /etc/sudoers.d/mc`):
+To let the group do that without a password:
 
 ----
-%mc ALL=(mc) NOPASSWD: /usr/bin/tmux
+sudo mcctl sudoers enable         # also: status, disable
 ----
 
-This lets group members run anything as `mc` through tmux, which they can already do by writing
-the server's files (mods, scripts), so it grants nothing new.
+It writes `/etc/sudoers.d/mc` (`%mc ALL=(mc) NOPASSWD: /usr/bin/tmux`) after checking it with
+`visudo -c`, since a broken file there disables sudo entirely. The rule lets group members run
+anything as `mc` through tmux, which they can already do by writing the server's files (mods,
+scripts), so it grants nothing new. The package never enables it by itself: sudo is optional, and
+granting privileges is the administrator's call.
 
 == EXAMPLES
 

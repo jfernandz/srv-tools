@@ -14,6 +14,8 @@ Next steps:
   3. sudo mcctl enable <instance> --now
   4. mcctl <instance>     (console; detach with Ctrl-b d)
   Shared defaults: /etc/default/mc/common.env
+  Let other users manage the instances: usermod -aG mc <user>,
+  then mcctl fix-perms (existing dirs) and mcctl sudoers enable (optional)
   (examples in /usr/share/doc/mc-srv-tools/examples/)
 
 MSG

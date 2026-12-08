@@ -8,7 +8,13 @@
 set -euo pipefail
 
 ENV_DIR="${MCCTL_ENV_DIR:-/etc/default/mc}"
-COMMANDS=(list status console send log start stop restart enable disable create remove help)
+DATA_DIR=/var/lib/mc
+MC_USER=mc     # created by the package (sysusers.d)
+MC_GROUP=mc
+SUDOERS_FILE="${MCCTL_SUDOERS_FILE:-/etc/sudoers.d/mc}"
+SUDOERS_RULE="%$MC_GROUP ALL=($MC_USER) NOPASSWD: /usr/bin/tmux"
+COMMANDS=(list status console send log start stop restart enable disable create remove
+          fix-perms sudoers help)
 
 die() { echo "mcctl: $*" >&2; exit 1; }
 
@@ -30,6 +36,13 @@ Usage: mcctl [<instance> | <command> ...]
                                  write /etc/default/mc/<instance>.env
   remove  <instance> [--yes]     disable the instance and delete its env file;
                                  the server directory is never touched
+
+  fix-perms [DIR...]             make DIRs (default /var/lib/mc) manageable by the
+                                 mc group: owner mc:mc, g+rwX, o-rwx, setgid dirs
+                                 and a default ACL so new files are group-writable
+  sudoers [status|enable|disable]
+                                 let the mc group run console/send without a
+                                 password (/etc/sudoers.d/mc, checked with visudo)
 EOF
 }
 
@@ -245,6 +258,58 @@ cmd_remove() {
   echo "Removed $inst; its server directory was not touched."
 }
 
+cmd_fix_perms() {
+  need_root fix-perms
+  (($#)) || set -- "$DATA_DIR"
+  local d
+  for d in "$@"; do
+    [[ -d "$d" ]] || die "not a directory: $d"
+  done
+  for d in "$@"; do
+    chown -R "$MC_USER:$MC_GROUP" -- "$d"
+    chmod -R u+rwX,g+rwX,o-rwx -- "$d"
+    # setgid: new files join the mc group; default ACL: they are
+    # group-writable whatever the umask of whoever creates them
+    find "$d" -type d -exec chmod g+s {} + -exec setfacl -d -m u::rwx,g::rwx,o::- {} +
+    echo "Fixed $d: $MC_USER:$MC_GROUP, group read/write, setgid dirs, default ACL"
+  done
+}
+
+cmd_sudoers() {
+  local action="${1-status}"
+  case "$action" in
+    status)
+      if [[ -e "$SUDOERS_FILE" ]]; then
+        echo "enabled: $SUDOERS_FILE"
+      else
+        echo "disabled: members of $MC_GROUP need their password for console/send"
+      fi
+      ;;
+    enable)
+      need_root "sudoers enable"
+      command -v visudo >/dev/null || die "sudo is not installed"
+      local tmp
+      tmp="$(mktemp)"
+      trap "rm -f -- '$tmp'" EXIT
+      {
+        echo "# Written by mcctl sudoers enable: members of $MC_GROUP may run tmux as"
+        echo "# $MC_USER, which mcctl console/send use to reach the instance consoles."
+        echo "$SUDOERS_RULE"
+      } > "$tmp"
+      # a broken file in sudoers.d disables sudo entirely: check before installing
+      visudo -cqf "$tmp" || die "generated sudoers rule failed visudo -c; nothing installed"
+      install -m 0440 -o root -g root "$tmp" "$SUDOERS_FILE"
+      echo "Enabled: $SUDOERS_FILE"
+      ;;
+    disable)
+      need_root "sudoers disable"
+      rm -f -- "$SUDOERS_FILE"
+      echo "Disabled: removed $SUDOERS_FILE"
+      ;;
+    *) die "usage: mcctl sudoers [status|enable|disable]" ;;
+  esac
+}
+
 main() {
   local cmd="${1-list}"
   (($#)) && shift
@@ -257,6 +322,8 @@ main() {
     start|stop|restart|enable|disable) cmd_systemctl "$cmd" "$@" ;;
     create) cmd_create "$@" ;;
     remove) cmd_remove "$@" ;;
+    fix-perms) cmd_fix_perms "$@" ;;
+    sudoers) cmd_sudoers "$@" ;;
     help|-h|--help) usage ;;
     -*) usage >&2; exit 1 ;;
     *) cmd_console "$cmd" ;;
