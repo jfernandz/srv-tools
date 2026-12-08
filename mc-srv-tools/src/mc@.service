@@ -31,8 +31,8 @@ Group=mc
 UMask=0007
 EnvironmentFile=-/etc/default/mc/common.env
 EnvironmentFile=-/etc/default/mc/%i.env
-ExecStart=/usr/bin/mc-tmux-start.sh %i
-ExecStop=/usr/bin/mc-tmux-stop.sh %i
+ExecStart=@BINDIR@/mc-tmux-start.sh %i
+ExecStop=@BINDIR@/mc-tmux-stop.sh %i
 # player warnings (~66 s by default) + MC_STOP_TIMEOUT (120 s) + margin
 TimeoutStopSec=300
 

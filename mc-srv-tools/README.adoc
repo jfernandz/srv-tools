@@ -166,7 +166,22 @@ mcctl fabric_kmz
 mcctl send fabric_kmz say Restarting in 5 minutes
 ----
 
+== Install
+
+On Arch, `makepkg -si` in `aur/`: pacman creates the `mc` user and `/var/lib/mc`. Anywhere else, from
+`pkg/`:
+
+----
+sudo make install setup
+----
+
+`install` copies the files (under `/usr/local` and `/etc/systemd/system`, `/etc/sysusers.d`,
+`/etc/tmpfiles.d`); `setup` creates the `mc` user, `/var/lib/mc` and `/etc/default/mc`.
+
 == Files
+
+Paths of the Arch package (`make install`: `/usr/local/bin`, `/usr/local/share`, and `/etc` instead of
+`/usr/lib`).
 
 `/usr/lib/systemd/system/mc@.service`
 
