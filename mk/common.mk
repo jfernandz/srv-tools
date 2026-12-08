@@ -107,17 +107,18 @@ uninstall:
 reload:
 	systemctl daemon-reload
 
+# enable, start and restart reload first, so a freshly installed unit is used
 ifneq ($(MAIN_UNIT),)
 .PHONY: enable disable start stop restart
 enable: reload
 	systemctl enable --now $(MAIN_UNIT)
 disable:
 	systemctl disable --now $(MAIN_UNIT)
-start:
+start: reload
 	systemctl start $(MAIN_UNIT)
 stop:
 	systemctl stop $(MAIN_UNIT)
-restart:
+restart: reload
 	systemctl restart $(MAIN_UNIT)
 endif
 
