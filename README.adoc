@@ -42,10 +42,10 @@ sudo make install enable
 Scripts go to `/usr/local/bin`, units to `/etc/systemd/system` and settings to `/etc/default/<name>.env`. See each tool's README for its settings and extra targets.
 
 PKGBUILD tools (on Arch)::
-Build the package from `<tool>/aur/PKGBUILD` (e.g. `makepkg -si` in that directory). It downloads the sources of the matching release tag from GitHub and checks them against the pinned `sha256sums`. These packages are for personal use and are not published to the AUR.
+Check out the release tag and build the package from `<tool>/aur/PKGBUILD` (`makepkg -si` in that directory). The package is built from the files of the checkout; nothing is downloaded. These packages are for personal use and are not published to the AUR.
 
 == Versioning
 
-Each tool is released on its own, with a tag `<tool>-v<version>` (for example `backup-tools-v0.4.0`). The Arch packages build from these tags, so releasing one means bumping `pkgver` in its `PKGBUILD`, committing and pushing the tag, and then pinning the new tarball's checksum: run `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO` in `aur/`, check `makepkg --verifysource`, commit and push. The checksum can only be computed once the tag is on GitHub, so the tagged commit itself still carries the previous one; that is expected.
+Each tool is released on its own, with a tag `<tool>-v<version>` (for example `backup-tools-v0.4.0`). For the Arch packages, releasing one means bumping `pkgver` in its `PKGBUILD`, committing, tagging and pushing.
 
 Commit messages use the form `<tool>: <short description>`.

@@ -1,3 +1,6 @@
 *.txt
 .claude/settings.local.json
 __pycache__/
+*/aur/src/
+*/aur/pkg/
+*.pkg.tar.*

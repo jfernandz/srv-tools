@@ -13,7 +13,7 @@ Every tool follows the same shape:
   README.adoc        # user docs (AsciiDoc)
   src/               # scripts, systemd units, *.env.example, optional <tool>.7.adoc man page
   pkg/Makefile       # Debian/Pi install (Makefile-packaged tools)
-  aur/PKGBUILD       # Arch package (AUR-style, built locally, not published) + .SRCINFO
+  aur/PKGBUILD       # personal Arch package, built from this checkout
 ```
 
 | Tool | What it does | Packaging |
@@ -27,7 +27,7 @@ Every tool follows the same shape:
 ## Conventions
 
 - **Commits**: `<tool>: <short description>` (e.g. `health-tools: add ...`). One tool per commit where possible.
-- **Tags**: every release of a tool gets a lightweight tag `<tool>-v<semver>` on the release commit (e.g. `backup-tools-v0.4.0`). A new tool starts at `v0.1.0`. The Arch packages under `aur/` are personal: they are built locally with `makepkg -si` and not published to the AUR. They download `archive/refs/tags/<tool>-v<pkgver>.tar.gz`, so for those a release is: bump `pkgver` in `aur/PKGBUILD`, commit, tag, push the tag; then, from `aur/`, run `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO` (the tarball only exists once the tag is pushed), check that `makepkg --verifysource` passes, commit and push. Never use `sha256sums=('SKIP')`: the checksum stops a moved tag from silently changing what an already-reviewed PKGBUILD builds. The old repo-wide tags `v0.1.0` / `v0.1.1` predate this scheme; don't add new ones like them.
+- **Tags**: every release of a tool gets a lightweight tag `<tool>-v<semver>` on the release commit (e.g. `backup-tools-v0.4.0`). A new tool starts at `v0.1.0`. The Arch packages under `aur/` are personal and not published to the AUR: their `package()` copies files straight from the checkout (`cd "$startdir/.."`, no `source=()`, nothing downloaded), so what gets installed is exactly the reviewed working tree. A release is: bump `pkgver` (reset `pkgrel=1`) in `aur/PKGBUILD`, commit, tag, push; build with `makepkg -si` from `aur/` on that tag. If a tool is ever published to the AUR, its AUR PKGBUILD must download the tag tarball with a pinned `sha256sums` (never `'SKIP'`), computed after the tag is pushed. The old repo-wide tags `v0.1.0` / `v0.1.1` predate this scheme; don't add new ones like them.
 - **Install locations** (Makefile tools): scripts in `/usr/local/bin`, units in `/etc/systemd/system`, env files in `/etc/default/<name>.env`. Makefiles provide `install`, `uninstall`, `reload`, `enable`, `disable` (+ tool-specific targets), and are run from `<tool>/pkg` with `sudo make ...`.
 - **Env files with secrets** (e.g. Telegram tokens): install as `0600` and never overwrite an existing one on reinstall (`test -e "$dest" || install ...`). Never commit real values; only `*.env.example`. Tools run by hand as a user read their keys from an env var or a `0600` file under `~/.config/srv-tools/` (e.g. `abuseipdb.key`). The repo is public on GitHub.
 - **Scripts**: bash with `set -u` and `set -o pipefail` (or `set -euo pipefail`); clean up temp files on failure paths. Keep tokens out of command lines (e.g. pass curl the URL via `-K -` on stdin) so they don't show in `ps`. Python is fine when bash gets awkward (parsing, HTTP/JSON APIs): standard library plus distro-packaged modules only (`python-*` on Arch, `python3-*` on Debian), no pip.
