@@ -17,7 +17,7 @@ _pkg_subdir='mc-srv-tools'
 source=(
   "${pkgname}-${pkgver}.tar.gz::${_repo_url}/archive/refs/tags/${pkgname}-v${pkgver}.tar.gz"
 )
-sha256sums=('SKIP')
+sha256sums=('b0ae8b82625ba27fe7e4356a06232007c5286e56767a7061f4fd28b1990d7f68')
 
 package() {
   cd "$srcdir/${_repo_name}-${pkgname}-v${pkgver}/${_pkg_subdir}"

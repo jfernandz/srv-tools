@@ -12,6 +12,6 @@ pkgbase = mc-srv-tools
 	depends = tmux
 	depends = java-runtime-headless
 	source = mc-srv-tools-0.3.0.tar.gz::https://github.com/jfernandz/mcsrvmanager/archive/refs/tags/mc-srv-tools-v0.3.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = b0ae8b82625ba27fe7e4356a06232007c5286e56767a7061f4fd28b1990d7f68
 
 pkgname = mc-srv-tools
