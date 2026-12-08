@@ -22,7 +22,7 @@ Options:
   --on-calendar <expr>      OnCalendar value for generated timer
   --unit-name <name>        Base unit name without suffix (default: backup-fetcher)
   --systemd-dir <path>      Unit output directory (default: /etc/systemd/system)
-  --exec-path <path>        ExecStart path in generated service (default: /usr/local/bin/backup-fetcher.sh)
+  --exec-path <path>        ExecStart path in generated service (default: backup-fetcher.sh in PATH, else /usr/local/bin/backup-fetcher.sh)
   --service-user <name>     User for generated service process (optional)
   --service-env-file <path> EnvironmentFile path in generated service
                             (template is created during --install if missing)
@@ -209,7 +209,8 @@ INSTALL_TIMER=false
 ON_CALENDAR=""
 UNIT_NAME="backup-fetcher"
 SYSTEMD_DIR="/etc/systemd/system"
-EXEC_PATH="/usr/local/bin/backup-fetcher.sh"
+# where this script is installed (/usr/bin from the package, /usr/local/bin by hand)
+EXEC_PATH="$(command -v backup-fetcher.sh 2>/dev/null || echo /usr/local/bin/backup-fetcher.sh)"
 SERVICE_ENV_FILE=""
 SERVICE_USER=""
 

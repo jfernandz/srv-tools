@@ -13,6 +13,16 @@ Template unit provided by this project:
 
 - `backup@.service` (installed as `/usr/lib/systemd/system/backup@.service` in package builds)
 
+== Install
+
+On Arch, `makepkg -si` in `aur/`. Anywhere else, from `pkg/`:
+
+----
+sudo make install setup
+----
+
+`install` copies the scripts to `/usr/local/bin` (`/usr/bin` in the package), `backup@.service`, the man page and the example config. `setup` creates `/etc/backup-tools/config.yaml` from the example if it does not exist (also useful on Arch: `sudo make -C pkg setup`).
+
 == Requirements (backup-tools)
 
 - `bash`
@@ -66,7 +76,7 @@ This generates:
 
 The generated service uses:
 
-- `ExecStart=/usr/local/bin/backup-fetcher.sh` by default
+- `ExecStart=<path of backup-fetcher.sh>` by default (the installed one found in `PATH`, else `/usr/local/bin/backup-fetcher.sh`)
 - `User=<name>` when `--service-user` is set during install
 - `EnvironmentFile=-/etc/backup-tools/backup-fetcher.env`
 
@@ -85,7 +95,7 @@ sudo systemctl enable --now backup-fetcher.timer
 cp backup-config.example.yaml /etc/backup-tools/config.yaml
 ----
 +
-Ensure `backup@.service` is installed (package installs it under `/usr/lib/systemd/system`; for local source testing you can place it in `/etc/systemd/system`).
+Ensure `backup@.service` is installed (the package installs it under `/usr/lib/systemd/system`, `make install` under `/etc/systemd/system`).
 +
 2. Generate unit files and runtime configs:
 +
