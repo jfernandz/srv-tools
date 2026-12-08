@@ -5,19 +5,19 @@ retention_days: 14
 on_calendar: "*-*-* 11:30:00"
 randomized_delay: 15m
 persistent: true
-owner: wyre
+owner: alice
 path_mode: target
 
 specific_targets:
   - /etc
   - /usr/local/bin
-  - /home/wyre/somefolder/id/like/tobackup
+  - /home/alice/documents
 
 services:
   mc@fabric_kmz:
     dirs:
-      - /home/wyre/mcserver/Fabric/fabric_kmz
-    output_dir: /home/wyre/mcserver/backups
+      - /var/lib/mc/fabric_kmz
+    output_dir: /srv/backups/mc
     exclude_patterns:
       - '*/dynmap/web/*'
 

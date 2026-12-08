@@ -72,7 +72,7 @@ Examples:
 
   backup-fetcher.sh --install
 
-  backup-fetcher.sh --install --service-user wyre
+  backup-fetcher.sh --install --service-user alice
 
   backup-fetcher.sh --install-timer --on-calendar "*-*-* 01:30:00"
 EOT
