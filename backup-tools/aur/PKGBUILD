@@ -1,25 +1,19 @@
 # Maintainer: wyre
+# Personal package: builds from the files of this srv-tools checkout,
+# nothing is downloaded. Run makepkg from this directory, on the commit
+# you want to package (normally the <pkgname>-v<pkgver> tag).
 pkgname=backup-tools
 pkgver=0.4.0
 pkgrel=1
 pkgdesc='Config-driven systemd backup unit generator and runner'
 arch=('any')
-url='https://github.com/jfernandz/srv-tools.git'
+url='https://github.com/jfernandz/srv-tools'
 license=('custom')
 depends=('bash' 'systemd' '7zip' 'yq')
 makedepends=('asciidoctor')
 
-_repo_url='https://github.com/jfernandz/srv-tools'
-_repo_name='srv-tools'
-_pkg_subdir='backup-tools'
-
-source=(
-  "${pkgname}-${pkgver}.tar.gz::${_repo_url}/archive/refs/tags/${pkgname}-v${pkgver}.tar.gz"
-)
-sha256sums=('39e31e9761d7538b226906a991516dad90b10432f4fa9ce1d1c65f87ce7c6d52')
-
 package() {
-  cd "$srcdir/${_repo_name}-${pkgname}-v${pkgver}/${_pkg_subdir}"
+  cd "$startdir/.."
 
   install -d "$pkgdir/usr/bin"
   install -d "$pkgdir/usr/lib/systemd/system"
