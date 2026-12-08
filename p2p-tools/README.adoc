@@ -12,6 +12,7 @@ Per ProtonVPN's Linux documentation:
 * When generating the WireGuard config, enable `NAT-PMP (port forwarding)`.
 * On Linux, port forwarding is maintained by repeatedly renewing NAT-PMP mappings against gateway `10.2.0.1`.
 * `natpmpc` versions `20230423-xxx` or newer are recommended. Proton notes that `20150609-xxx` has a known parsing bug.
+* There is one forwarded port per VPN session: every mapping request gets the same port back. Both clients are configured with it, so only one of them should run at a time (start and stop them by hand as needed).
 
 Relevant ProtonVPN references:
 
@@ -141,14 +142,14 @@ Transmission `settings.json`. Default: `<home of TRANSMISSION_USER>/.config/tran
 `AMULE_SERVICE`, `TRANSMISSION_SERVICE`::
 Units to stop and start around a port change. Defaults: `amule-daemon.service`, `transmission-daemon.service`.
 
-`AMULE_INTERNAL_PORT`, `TRANSMISSION_INTERNAL_PORT`::
-NAT-PMP internal port index used to obtain a distinct forwarded port for each client (Proton allows up to 5 per session). Defaults: `1`, `2`.
-
 `GATEWAY`::
 ProtonVPN NAT-PMP gateway. Proton's Linux guide uses `10.2.0.1` (the default).
 
 `LIFETIME`, `SLEEP_SECS`::
 Proton's documented renewal pattern: a 60 second lease refreshed every 45 seconds (the defaults).
+
+`RETRY_SECS`, `RETRY_COUNT`::
+After a failed request (Proton's gateway refuses one now and then), retry `RETRY_COUNT` times `RETRY_SECS` apart, so the 60 second lease does not run out, then fall back to `SLEEP_SECS`. Defaults: `5`, `5`.
 
 `VPN_IFACE`::
 Optional: only use the gateway if it is routed through this interface, such as `wg0` or `tun0`.
@@ -171,12 +172,12 @@ The `Makefile` also provides `reload`, `disable`, `start`, `stop`, `restart`, `u
 
 == What The Script Does
 
-Every `SLEEP_SECS` seconds:
+Every `SLEEP_SECS` seconds (sooner after a failure, see `RETRY_SECS`):
 
 . Checks that the Proton NAT-PMP gateway is reachable, optionally through `VPN_IFACE`.
-. Requests UDP and TCP mappings for each client's internal port index and checks that both resolve to the same public port.
-. Writes the ports to `/run/proton-p2p-port-sync/amule_port` and `transmission_port`.
-. If a port changed, updates `Port=`/`UDPPort=` in `amule.conf` or `peer-port` in `settings.json`. A running client is stopped, updated and started again; a stopped one only gets its config updated (systemd manages the clients' lifecycle).
+. Requests the UDP and TCP mappings and checks that both resolve to the same public port. `natpmpc` output only goes to the journal when a request fails.
+. Writes the port to `/run/proton-p2p-port-sync/port` and logs it when it changes.
+. If the port differs from the one in `amule.conf` (`Port=`/`UDPPort=`) or `settings.json` (`peer-port`), updates that config. A running client is stopped, updated and started again; a stopped one only gets its config updated (systemd manages the clients' lifecycle).
 
 == Troubleshooting
 

@@ -9,12 +9,12 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 ### Purpose
 `proton-p2p-port-sync.sh` is a daemon that:
 1. Runs a loop every 45 seconds
-2. Requests two NAT-PMP port mappings from ProtonVPN's gateway (`10.2.0.1`) via `natpmpc`
-3. Syncs each port into the respective app's config when it changed. A running app is stopped, updated and started again; a stopped app only gets its config updated (systemd manages the app's lifecycle, the script is not a watchdog)
+2. Requests the NAT-PMP port mapping (UDP + TCP) from ProtonVPN's gateway (`10.2.0.1`) via `natpmpc`
+3. Syncs the port into both apps' configs when it changed. A running app is stopped, updated and started again; a stopped app only gets its config updated (systemd manages the app's lifecycle, the script is not a watchdog)
 
 ### Key facts
-- ProtonVPN supports **up to 5 forwarded ports per VPN session**. Different external ports are obtained by using different internal port indices in `natpmpc -a <internal_port> 0 <proto> <lifetime> -g <gateway>`.
-- aMule uses internal port index `1`; Transmission uses index `2`. These are configurable via `AMULE_INTERNAL_PORT` / `TRANSMISSION_INTERNAL_PORT` env vars.
+- ProtonVPN gives **one forwarded port per VPN session**: requests with different public port numbers (`natpmpc -a 1 0 ...`, `-a 2 0 ...`) all get the same port back (seen on the Pi, 2026-12: 53051 for 30 days). Both clients get that port, so the user runs only one of them at a time, starting and stopping them by hand. Earlier versions assumed up to 5 distinct ports and had `AMULE_INTERNAL_PORT` / `TRANSMISSION_INTERNAL_PORT`; removed in v0.3.0.
+- Proton's gateway refuses a request now and then (`Connection refused`, several times a day). With a 60 s lease and 45 s refresh, waiting another 45 s let the lease lapse, so failures are retried after `RETRY_SECS` (5 s), `RETRY_COUNT` (5) times.
 - The `amule-daemon.service` is a **SysV init script** wrapped by systemd (`Type=forking`, `GuessMainPID=no`, `RemainAfterExit=yes`). It does NOT report startup failure if `amuled` crashes after the init script exits, so the sync script verifies the process is alive via `pgrep` after `systemctl start`.
 - `amuleweb` is a child process that outlives `amuled` after stop — the script explicitly kills it and waits.
 - Stale `amuled.pid` / `amuled.lock` files in `~/.aMule/` are removed after stop (left behind by SIGKILL).
@@ -32,20 +32,19 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 | `GATEWAY` | `10.2.0.1` |
 | `LIFETIME` | `60` |
 | `SLEEP_SECS` | `45` |
+| `RETRY_SECS` | `5` |
+| `RETRY_COUNT` | `5` |
 | `AMULE_USER` | *(required)* |
 | `AMULE_CONF` | `<home of AMULE_USER>/.aMule/amule.conf` |
 | `AMULE_SERVICE` | `amule-daemon.service` |
-| `AMULE_INTERNAL_PORT` | `1` |
 | `TRANSMISSION_USER` | *(required)* |
 | `TRANSMISSION_CONF` | `<home of TRANSMISSION_USER>/.config/transmission-daemon/settings.json` |
 | `TRANSMISSION_SERVICE` | `transmission-daemon.service` |
-| `TRANSMISSION_INTERNAL_PORT` | `2` |
 | `VPN_IFACE` | *(empty — no interface check)* |
 | `STATE_DIR` | `/run/proton-p2p-port-sync` |
 
 ### Runtime state files
-- `/run/proton-p2p-port-sync/amule_port` — last known aMule port
-- `/run/proton-p2p-port-sync/transmission_port` — last known Transmission port
+- `/run/proton-p2p-port-sync/port` — last forwarded port
 
 ### Installation
 `make setup` (in `p2p-tools/pkg/Makefile`) installs `jq`/`natpmpc` with apt-get if missing and creates `/etc/default/proton-p2p-port-sync.env` from the example only if it does not exist (never overwritten). It reads `AMULE_USER`/`TRANSMISSION_USER` (required, no defaults) from that env file, refuses to write anything else if they are unset or unknown, and writes systemd drop-ins: `proton-p2p-port-sync.service.d/paths.conf` (`ReadWritePaths=` for both clients' config dirs), `transmission-daemon.service.d/override.conf` (`User=`/`Group=` from `TRANSMISSION_USER`, ordered after the sync service) and `amule-daemon.service.d/override.conf` (ordering only). `uninstall-legacy` removes the old `amule-tools` install.

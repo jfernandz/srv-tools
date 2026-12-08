@@ -8,6 +8,10 @@ GATEWAY="${GATEWAY:-10.2.0.1}"
 # NAT-PMP lease duration and refresh interval
 LIFETIME="${LIFETIME:-60}"
 SLEEP_SECS="${SLEEP_SECS:-45}"
+# After a failed request, retry sooner (RETRY_COUNT times, RETRY_SECS apart)
+# so the lease does not run out; then fall back to SLEEP_SECS.
+RETRY_SECS="${RETRY_SECS:-5}"
+RETRY_COUNT="${RETRY_COUNT:-5}"
 
 ENV_FILE=/etc/default/proton-p2p-port-sync.env
 
@@ -16,22 +20,19 @@ ENV_FILE=/etc/default/proton-p2p-port-sync.env
 _amule_home="$(getent passwd "$AMULE_USER" | cut -d: -f6)"
 AMULE_CONF="${AMULE_CONF:-${_amule_home}/.aMule/amule.conf}"
 AMULE_SERVICE="${AMULE_SERVICE:-amule-daemon.service}"
-AMULE_INTERNAL_PORT="${AMULE_INTERNAL_PORT:-1}"
 
 # Transmission settings
 : "${TRANSMISSION_USER:?TRANSMISSION_USER is not set (see $ENV_FILE)}"
 _transmission_home="$(getent passwd "$TRANSMISSION_USER" | cut -d: -f6)"
 TRANSMISSION_CONF="${TRANSMISSION_CONF:-${_transmission_home}/.config/transmission-daemon/settings.json}"
 TRANSMISSION_SERVICE="${TRANSMISSION_SERVICE:-transmission-daemon.service}"
-TRANSMISSION_INTERNAL_PORT="${TRANSMISSION_INTERNAL_PORT:-2}"
 
 # Optional VPN interface check, for example tun0 or wg0
 VPN_IFACE="${VPN_IFACE:-}"
 
 # Runtime state
 STATE_DIR="${STATE_DIR:-/run/proton-p2p-port-sync}"
-AMULE_PORT_FILE="${AMULE_PORT_FILE:-$STATE_DIR/amule_port}"
-TRANSMISSION_PORT_FILE="${TRANSMISSION_PORT_FILE:-$STATE_DIR/transmission_port}"
+PORT_FILE="${PORT_FILE:-$STATE_DIR/port}"
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
@@ -99,26 +100,29 @@ extract_mapped_port() {
     '
 }
 
+# Proton gives one forwarded port per VPN session: whatever public port is
+# asked for (the "1" below, as in Proton's own instructions), the answer is
+# that same port, so a single UDP + TCP request serves both clients. They
+# cannot use it at the same time; only one should be running.
+# natpmpc's chatter is only shown when something goes wrong.
 request_forwarded_port() {
-    local internal_port="$1"
     local udp_out tcp_out udp_port tcp_port
 
-    udp_out="$(natpmpc -a "$internal_port" 0 udp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
+    udp_out="$(natpmpc -a 1 0 udp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
         printf '%s\n' "$udp_out" >&2
         return 1
     }
-    printf '%s\n' "$udp_out" >&2
 
-    tcp_out="$(natpmpc -a "$internal_port" 0 tcp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
+    tcp_out="$(natpmpc -a 1 0 tcp "$LIFETIME" -g "$GATEWAY" 2>&1)" || {
         printf '%s\n' "$tcp_out" >&2
         return 1
     }
-    printf '%s\n' "$tcp_out" >&2
 
     udp_port="$(printf '%s\n' "$udp_out" | extract_mapped_port | head -n1)"
     tcp_port="$(printf '%s\n' "$tcp_out" | extract_mapped_port | head -n1)"
 
     if [ -z "$udp_port" ] || [ -z "$tcp_port" ]; then
+        printf '%s\n' "$udp_out" "$tcp_out" >&2
         log "Could not parse mapped port from natpmpc output" >&2
         return 1
     fi
@@ -378,7 +382,6 @@ sync_transmission_port_if_needed() {
     current_port="$(read_transmission_port)"
 
     if [ "$current_port" = "$new_port" ]; then
-        log "Transmission already configured with peer-port=$new_port"
         return 1
     fi
 
@@ -402,7 +405,6 @@ $(read_emule_ports)
 EOF
 
     if [ "$current_port" = "$new_port" ] && [ "$current_udp" = "$new_port" ]; then
-        log "aMule already configured with Port=$new_port UDPPort=$new_port"
         return 1
     fi
 
@@ -423,38 +425,37 @@ main() {
 
     check_prereqs
     log "Starting Proton -> p2p port sync loop"
-    log "Gateway=$GATEWAY Lifetime=$LIFETIME Sleep=$SLEEP_SECS"
+    log "Gateway=$GATEWAY Lifetime=$LIFETIME Sleep=$SLEEP_SECS Retry=${RETRY_COUNT}x${RETRY_SECS}s"
 
+    local fails=0 port last_port=""
     while true; do
-        if ! check_gateway; then
-            log "VPN gateway check failed, retrying in $SLEEP_SECS seconds"
+        if check_gateway && port="$(request_forwarded_port)" && [ -n "$port" ]; then
+            if [ "$fails" -gt 0 ]; then
+                log "Port request succeeded again after $fails failed attempt(s)"
+            fi
+            fails=0
+            if [ "$port" != "$last_port" ]; then
+                log "Forwarded port: $port"
+                last_port="$port"
+            fi
+            printf '%s\n' "$port" > "$PORT_FILE"
+            chmod 0644 "$PORT_FILE"
+
+            sync_amule_port_if_needed "$port" || true
+            sync_transmission_port_if_needed "$port" || true
+
             sleep "$SLEEP_SECS"
             continue
         fi
 
-        amule_port="$(request_forwarded_port "$AMULE_INTERNAL_PORT")"
-        if [ $? -ne 0 ] || [ -z "$amule_port" ]; then
-            log "aMule port request failed, retrying in $SLEEP_SECS seconds"
+        fails=$((fails + 1))
+        if [ "$fails" -le "$RETRY_COUNT" ]; then
+            log "Port request failed ($fails), retrying in $RETRY_SECS seconds"
+            sleep "$RETRY_SECS"
+        else
+            log "Port request failed ($fails), retrying in $SLEEP_SECS seconds"
             sleep "$SLEEP_SECS"
-            continue
         fi
-
-        transmission_port="$(request_forwarded_port "$TRANSMISSION_INTERNAL_PORT")"
-        if [ $? -ne 0 ] || [ -z "$transmission_port" ]; then
-            log "Transmission port request failed, retrying in $SLEEP_SECS seconds"
-            sleep "$SLEEP_SECS"
-            continue
-        fi
-
-        printf '%s\n' "$amule_port" > "$AMULE_PORT_FILE"
-        chmod 0644 "$AMULE_PORT_FILE"
-        printf '%s\n' "$transmission_port" > "$TRANSMISSION_PORT_FILE"
-        chmod 0644 "$TRANSMISSION_PORT_FILE"
-
-        sync_amule_port_if_needed "$amule_port" || true
-        sync_transmission_port_if_needed "$transmission_port" || true
-
-        sleep "$SLEEP_SECS"
     done
 }
 
