@@ -21,7 +21,7 @@ On Arch, `makepkg -si` in `aur/`. Anywhere else, from `pkg/`:
 sudo make install setup
 ----
 
-`install` copies the scripts to `/usr/local/bin` (`/usr/bin` in the package), `backup@.service`, the man page and the example config. `setup` creates `/etc/backup-tools/config.yaml` from the example if it does not exist (also useful on Arch: `sudo make -C pkg setup`).
+`install` copies the scripts to `/usr/local/bin` (`/usr/bin` in the package), `backup@.service`, the man page and the example config. `setup` creates `/etc/backup-tools/config.yaml` from the example if it does not exist. On Arch the package ships it (pacman keeps your edits), so there is no `setup` to run.
 
 == Requirements (backup-tools)
 

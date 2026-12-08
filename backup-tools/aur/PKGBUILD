@@ -15,6 +15,10 @@ makedepends=('asciidoctor' 'git' 'make')
 optdepends=('rsync: backup-fetcher.sh'
             'openssh: backup-fetcher.sh')
 
+# settings files (CONFIGS in ../pkg/Makefile): shipped, and kept by pacman
+# once edited (a new version goes to .pacnew)
+backup=($(make -s --no-print-directory -C "$_tooldir/pkg" print-backup))
+
 prepare() {
   # the version only describes committed files: refuse to package anything else
   if [[ -n $(git -C "$_tooldir" status --porcelain -- . ../mk) ]]; then
@@ -33,5 +37,5 @@ build() {
 }
 
 package() {
-  _make DESTDIR="$pkgdir" install
+  _make DESTDIR="$pkgdir" install install-configs
 }
