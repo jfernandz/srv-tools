@@ -14,8 +14,10 @@ depends=('python' 'python-maxminddb' 'systemd')
 makedepends=('git' 'make')
 optdepends=('sshguard: the attacks it reads')
 install="$pkgname.install"
-# the AbuseIPDB key goes here: pacman never overwrites it once edited
-backup=('etc/default/sshledger-abuseipdb.env')
+
+# settings files (CONFIGS in ../pkg/Makefile): shipped, and kept by pacman
+# once edited (a new version goes to .pacnew)
+backup=($(make -s --no-print-directory -C "$_tooldir/pkg" print-backup))
 
 prepare() {
   # the version only describes committed files: refuse to package anything else
@@ -35,8 +37,5 @@ build() {
 }
 
 package() {
-  _make DESTDIR="$pkgdir" install
-  # what `make setup` does by hand; the user comes from sysusers.d
-  install -Dm600 "$_tooldir/src/sshledger-abuseipdb.env.example" \
-    "$pkgdir/etc/default/sshledger-abuseipdb.env"
+  _make DESTDIR="$pkgdir" install install-configs
 }

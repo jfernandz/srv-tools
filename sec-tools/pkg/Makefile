@@ -8,6 +8,8 @@ UNITS     := sshledger-import.service sshledger-import.timer \
 # the history; reporting to AbuseIPDB (sshledger-abuseipdb.timer) is enabled apart
 MAIN_UNIT := sshledger-import.timer sshledger-geoip.timer
 EXAMPLES  := sshledger-abuseipdb.env.example
+# the AbuseIPDB key goes in it: 0600; starts as a dry run (ABUSEIPDB_SEND=no)
+CONFIGS    = sshledger-abuseipdb.env.example:$(ENV_DIR)/sshledger-abuseipdb.env:0600
 SYSUSERS  := sshledger.sysusers
 
 include ../../mk/common.mk
@@ -25,14 +27,12 @@ deps:
 		else echo "python module maxminddb missing: IPs will not be located" >&2; fi; \
 	fi
 
-# The sshledger user (pacman's hook already creates it on Arch) and the env
-# file with the AbuseIPDB key: 0600, never overwritten, starts as a dry run
-# (ABUSEIPDB_SEND=no). No timer is enabled here.
+# The sshledger user (pacman's hook already creates it on Arch); the env file
+# comes from CONFIGS. No timer is enabled here.
 setup: deps
 ifeq ($(DESTDIR),)
 	systemd-sysusers sshledger.conf
 endif
-	$(call env_file,sshledger-abuseipdb.env.example,$(ENV_DEST),0600)
 	$(daemon_reload)
 
 uninstall: uninstall-note
