@@ -16,10 +16,18 @@
 #   COMPLETIONS := <cmd>.bash-completion            # -> $(COMPLETIONDIR)/<cmd>
 #   SYSUSERS    := <name>.sysusers                  # -> $(SYSUSERSDIR)/<name>.conf
 #   TMPFILES    := <name>.tmpfiles                  # -> $(TMPFILESDIR)/<name>.conf
+#   CONFIGS     := <name>.env.example:$(ENV_DIR)/<name>.env:0600
+#                  # settings created from an example: <example>:<path>:<mode>
 #   include ../../mk/common.mk
 #
-# then adds its own `setup` target for what is local to the machine (env files,
-# drop-ins, dependencies) and any other tool-specific targets.
+# then adds its own `setup` recipe for anything else local to the machine
+# (drop-ins, dependencies) and any other tool-specific targets.
+#
+# CONFIGS are the settings files (env files, configs) a tool needs. By hand,
+# `make setup` creates the missing ones and never touches an existing one. A
+# package installs them with `make install-configs` and lists them in its
+# backup=() with `make print-backup`, so pacman keeps them once edited and
+# nothing is left for `make setup` on Arch.
 #
 # `make install` only copies files and honours DESTDIR and PREFIX, so the Arch
 # PKGBUILDs use it too (make DESTDIR="$pkgdir" PREFIX=/usr install). The
@@ -60,7 +68,7 @@ endif
 BUILT_UNITS   := $(addprefix $(BUILDDIR)/units/,$(UNITS))
 BUILT_SCRIPTS := $(addprefix $(BUILDDIR)/bin/,$(SCRIPTS))
 
-.PHONY: all build install uninstall reload setup
+.PHONY: all build install uninstall reload setup setup-configs install-configs print-backup
 .DEFAULT_GOAL := all
 
 all: build
@@ -144,12 +152,29 @@ define daemon_reload
 	@if [ -z "$(DESTDIR)" ]; then echo "systemctl daemon-reload"; systemctl daemon-reload; fi
 endef
 
-# $(call env_file,<example>,<dest>,<mode>): create dest from the example only
-# if it does not exist yet; never overwrite local settings or secrets.
-define env_file
-	@if [ -e "$(DESTDIR)$(2)" ]; then echo "kept existing $(DESTDIR)$(2)"; \
-	else install -Dvm $(3) "$(SRC_DIR)/$(1)" "$(DESTDIR)$(2)"; fi
+# Settings files (CONFIGS, <example>:<path>:<mode>). setup creates them first,
+# before the tool's own setup recipe (which may read them), and only when
+# missing: local settings and secrets are never overwritten.
+# $(1): what to do with an existing file (skip or overwrite)
+define configs_loop
+	@set -e; for c in $(CONFIGS); do \
+		src=$${c%%:*}; rest=$${c#*:}; dest=$${rest%:*}; mode=$${rest##*:}; \
+		if [ "$(1)" = skip ] && [ -e "$(DESTDIR)$$dest" ]; then echo "kept existing $(DESTDIR)$$dest"; \
+		else install -Dvm "$$mode" "$(SRC_DIR)/$$src" "$(DESTDIR)$$dest"; fi; \
+	done
 endef
+
+setup: setup-configs
+setup-configs:
+	$(call configs_loop,skip)
+
+# for packages: always into DESTDIR (the package manager protects edited ones)
+install-configs:
+	$(call configs_loop,overwrite)
+
+# the CONFIGS paths without the leading slash, for a PKGBUILD's backup=()
+print-backup:
+	@for c in $(CONFIGS); do rest=$${c#*:}; dest=$${rest%:*}; echo "$${dest#/}"; done
 
 clean:
 	rm -rf $(BUILDDIR)

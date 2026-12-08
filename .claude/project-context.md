@@ -24,7 +24,7 @@ A collection of systemd-based service tools for a Raspberry Pi home server. Pack
 - `p2p-tools/src/proton-p2p-port-sync.service` — systemd unit
 - `p2p-tools/src/proton-p2p-port-sync.env.example` — env var reference
 - `p2p-tools/pkg/Makefile` — install (files only) and setup (env file, drop-ins) targets
-- `p2p-tools/aur/PKGBUILD` — Arch package (runs `make install`; `make setup` by hand afterwards)
+- `p2p-tools/aur/PKGBUILD` — Arch package (`make install` + the env file; `make setup` by hand afterwards for the drop-ins)
 
 ### Env vars (all optional, defaults shown)
 | Var | Default |
