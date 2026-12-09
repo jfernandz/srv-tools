@@ -9,6 +9,7 @@ always microseconds: the window [since, until). Days and hours are local time
 import datetime as dt
 import json
 
+from .db import has_table
 from .textreport import blocked_now
 
 DAY_SQL = "date(ts / 1000000, 'unixepoch', 'localtime')"
@@ -237,6 +238,10 @@ def ip_detail(conn, ip):
                               "ORDER BY n DESC, user", (ip,)).fetchall(),
         "reports": conn.execute("SELECT * FROM reports WHERE ip = ? ORDER BY "
                                 "coalesce(sent_at, 0) DESC, last_attack DESC", (ip,)).fetchall(),
+        "accepted": conn.execute(
+            "SELECT user, method, key_type, fingerprint, count(*) AS n, min(ts) AS first, "
+            "max(ts) AS last FROM accepted WHERE ip = ? GROUP BY 1, 2, 3, 4 ORDER BY last DESC",
+            (ip,)).fetchall() if has_table(conn, "accepted") else [],
     }
 
 
@@ -277,3 +282,63 @@ def quota(conn):
 def last_import(conn):
     row = conn.execute("SELECT value FROM meta WHERE key = 'last_import'").fetchone()
     return int(row[0]) if row else None
+
+
+# --- accepted logins -----------------------------------------------------
+# Each group carries its first login ever (not only in the window), so the
+# page can tell a key or an origin seen for the first time in the window.
+
+ATTACKER_SQL = "EXISTS (SELECT 1 FROM events e WHERE e.ip = a.ip AND e.kind = 'attack')"
+
+
+def accepted_totals(conn, since, until):
+    q = lambda sql: conn.execute(sql, (since, until)).fetchone()  # noqa: E731
+    k = dict(zip(("logins", "keys", "ips", "users"), q(
+        "SELECT count(*), count(DISTINCT coalesce(fingerprint, method || user)), "
+        "count(DISTINCT ip), count(DISTINCT user) FROM accepted WHERE ts >= ? AND ts < ?")))
+    k["new_keys"] = q("SELECT count(*) FROM (SELECT min(ts) AS f FROM accepted "
+                      "GROUP BY user, method, fingerprint) WHERE f >= ? AND f < ?")[0]
+    k["new_ips"] = q("SELECT count(*) FROM (SELECT min(ts) AS f FROM accepted GROUP BY ip) "
+                     "WHERE f >= ? AND f < ?")[0]
+    return k
+
+
+def accepted_per_day(conn, since, until, hourly=False):
+    key = HOUR_SQL if hourly else DAY_SQL
+    rows = conn.execute(f"SELECT {key} AS d, count(*) FROM accepted "
+                        "WHERE ts >= ? AND ts < ? GROUP BY d", (since, until))
+    parse = dt.datetime.fromisoformat if hourly else dt.date.fromisoformat
+    return {parse(d): (n,) for d, n in rows}
+
+
+def accepted_keys(conn, since, until):
+    """Per user and key (or method, without a key): logins in the window,
+    origins, first login ever, last login."""
+    return conn.execute(
+        "SELECT a.user, a.method, a.key_type, a.fingerprint, count(*) AS n, "
+        "count(DISTINCT a.ip) AS ips, max(a.ts) AS last, f.first "
+        "FROM accepted a JOIN (SELECT user, method, fingerprint, min(ts) AS first FROM accepted "
+        "GROUP BY 1, 2, 3) f ON f.user = a.user AND f.method = a.method "
+        "AND f.fingerprint IS a.fingerprint "
+        "WHERE a.ts >= ? AND a.ts < ? GROUP BY 1, 2, 3, 4 ORDER BY last DESC",
+        (since, until)).fetchall()
+
+
+def accepted_origins(conn, since, until):
+    """Per address: where it is, logins in the window, users and keys,
+    first login ever, last login, whether it ever attacked."""
+    return conn.execute(
+        "SELECT a.ip, i.country, i.city, i.asn, i.as_org, count(*) AS n, "
+        "group_concat(DISTINCT a.user) AS users, count(DISTINCT a.fingerprint) AS keys, "
+        f"max(a.ts) AS last, f.first, {ATTACKER_SQL} AS attacker "
+        "FROM accepted a LEFT JOIN ips i USING (ip) "
+        "JOIN (SELECT ip, min(ts) AS first FROM accepted GROUP BY ip) f USING (ip) "
+        "WHERE a.ts >= ? AND a.ts < ? GROUP BY a.ip ORDER BY last DESC",
+        (since, until)).fetchall()
+
+
+def accepted_recent(conn, since, until, limit=50):
+    return conn.execute(
+        "SELECT a.ts, a.ip, a.user, a.method, a.key_type, a.fingerprint, i.country, i.city "
+        "FROM accepted a LEFT JOIN ips i USING (ip) WHERE a.ts >= ? AND a.ts < ? "
+        "ORDER BY a.ts DESC LIMIT ?", (since, until, limit)).fetchall()

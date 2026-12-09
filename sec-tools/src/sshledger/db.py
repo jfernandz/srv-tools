@@ -19,7 +19,7 @@ from pathlib import Path
 from .util import die
 
 SYSTEM_DB = Path("/var/lib/sshledger/attacks.db")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -148,11 +148,32 @@ def connect(path, write=False):
     conn.row_factory = sqlite3.Row
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version != SCHEMA_VERSION:
-        if not write:
+        # read-only, an older database (the importer has not run since the
+        # upgrade) is fine: what it lacks shows as missing (has_table)
+        if not write and not 1 <= version < SCHEMA_VERSION:
             die(f"{path} has schema version {version}, this version of sshledger "
                 f"reads {SCHEMA_VERSION}; let the importer run first")
-        migrate(conn, version)
+        if write:
+            migrate(conn, version)
     return conn
+
+
+# Version 2: the logins sshd accepted.
+SCHEMA_V2 = """
+CREATE TABLE accepted (
+    id          INTEGER PRIMARY KEY,
+    ts          INTEGER NOT NULL,   -- microseconds since the epoch
+    ip          TEXT NOT NULL,
+    user        TEXT NOT NULL,
+    method      TEXT NOT NULL,      -- publickey, password, keyboard-interactive/pam...
+    key_type    TEXT,               -- publickey: ED25519, RSA, ED25519-CERT...
+    fingerprint TEXT,               -- publickey: SHA256:...
+    UNIQUE (ts, ip, user)
+);
+CREATE INDEX accepted_ts ON accepted (ts);
+CREATE INDEX accepted_key ON accepted (user, method, fingerprint, ts);
+CREATE INDEX accepted_ip ON accepted (ip, ts);
+"""
 
 
 def migrate(conn, version):
@@ -160,10 +181,17 @@ def migrate(conn, version):
         die(f"the database has schema version {version}, newer than this "
             f"sshledger ({SCHEMA_VERSION})")
     with conn:
+        # one script per migration: executescript() commits before it runs
         if version == 0:
-            conn.executescript("BEGIN;" + SCHEMA)
-        # later schema versions: `if version < 2: ...`
+            conn.executescript("BEGIN;" + SCHEMA + SCHEMA_V2)
+        elif version < 2:
+            conn.executescript("BEGIN;" + SCHEMA_V2)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                        (name,)).fetchone() is not None
 
 
 def get_meta(conn, key, default=None):

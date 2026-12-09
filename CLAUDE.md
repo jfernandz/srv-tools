@@ -24,7 +24,7 @@ Every tool follows the same shape:
 | `mc-srv-tools` | Minecraft server instances under systemd + tmux (`mc@.service`), managed with `mcctl` | Makefile + PKGBUILD |
 | `p2p-tools` | Syncs ProtonVPN NAT-PMP forwarded ports into aMule / Transmission | Makefile + PKGBUILD |
 | `health-tools` | Pi temperature / throttling log + Telegram alerts (timer, every 5 min) | Makefile + PKGBUILD |
-| `sec-tools` | `sshledger`: SQLite history of sshguard attacks and sshd user names (importer timer), per-IP report (offline geolocation, AbuseIPDB check); daily timer reports to AbuseIPDB; read-only web pages on a socket-activated Unix socket (SSH LocalForward) | Makefile + PKGBUILD |
+| `sec-tools` | `sshledger`: SQLite history of sshguard attacks, sshd user names tried and accepted logins (importer timer), per-IP report (offline geolocation, AbuseIPDB check); daily timer reports to AbuseIPDB; read-only web pages on a socket-activated Unix socket (SSH LocalForward) | Makefile + PKGBUILD |
 
 ## Conventions
 

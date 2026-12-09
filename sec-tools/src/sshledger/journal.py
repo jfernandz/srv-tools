@@ -1,6 +1,7 @@
 """Incremental import of the sshguard and sshd journal into the database.
 
-Each source keeps the journal cursor where the last import stopped (in the
+Sources: sshguard (attacks, blocks), sshd (user names tried) and sshd's
+accepted logins. Each source keeps the journal cursor where the last import stopped (in the
 meta table, committed together with the rows), so a run only reads what is
 new, and the history outlives the journal's rotation. The unique indexes make
 reading an entry twice harmless (e.g. when the cursor no longer exists and
@@ -30,10 +31,15 @@ STOP_PREFIX = "Exiting on "
 INVALID_RE = re.compile(r"^Invalid user (.*) from (\S+) port \d+$")
 AUTH_RE = re.compile(r"^(?:Connection closed by|Disconnected from) authenticating user "
                      r"(\S*) (\S+) port \d+")
-# filtered by journalctl, so the accepted logins (thousands a day) are skipped
+# filtered by journalctl, so the accepted logins are left to their own source
 SSHD_GREP = ("^(Invalid user |Connection closed by authenticating user "
              "|Disconnected from authenticating user )")
 MAX_USER_LEN = 64
+# "Accepted publickey for wyre from 1.2.3.4 port 5 ssh2: ED25519 SHA256:..."
+# (a certificate adds " ID ... serial ... CA ..." after the fingerprint)
+ACCEPTED_RE = re.compile(r"^Accepted (\S+) for (.+) from (\S+) port \d+ \w+"
+                         r"(?:: (\S+) (\S+))?")
+ACCEPTED_GREP = "^Accepted "
 
 
 @dataclass
@@ -47,6 +53,7 @@ SOURCES = [
     Source("sshguard", ["-t", "sshguard"]),
     # sshd-session: the per-connection process of OpenSSH >= 9.8
     Source("sshd", ["-t", "sshd", "-t", "sshd-session"], SSHD_GREP),
+    Source("accepted", ["-t", "sshd", "-t", "sshd-session"], ACCEPTED_GREP),
 ]
 
 
@@ -133,6 +140,22 @@ def parse_sshd(msg, ts):
     return (ts, ip, user[:MAX_USER_LEN], ok)
 
 
+def parse_accepted(msg, ts):
+    """Return an accepted row (ts, ip, user, method, key_type, fingerprint) or None."""
+    if not (m := ACCEPTED_RE.match(msg)) or not valid_ip(m[3]):
+        return None
+    return (ts, m[3], m[2][:MAX_USER_LEN], m[1], m[4], m[5])
+
+
+INSERTS = {
+    "sshguard": "INSERT OR IGNORE INTO events (ts, kind, ip, service, danger, block_secs) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+    "sshd": "INSERT OR IGNORE INTO logins (ts, ip, user, valid) VALUES (?, ?, ?, ?)",
+    "accepted": "INSERT OR IGNORE INTO accepted "
+                "(ts, ip, user, method, key_type, fingerprint) VALUES (?, ?, ?, ?, ?, ?)",
+}
+
+
 def import_source(conn, src):
     """Import one source; return (entries read, rows added)."""
     key = f"journal_cursor_{src.name}"
@@ -155,7 +178,7 @@ def import_source(conn, src):
                 row = None
             ip = row[2] if row else None
         else:
-            row = parse_sshd(msg, ts)
+            row = (parse_sshd if src.name == "sshd" else parse_accepted)(msg, ts)
             ip = row[1] if row else None
         if row:
             rows.append(row)
@@ -164,13 +187,7 @@ def import_source(conn, src):
 
     with conn:
         before = conn.total_changes
-        if src.name == "sshguard":
-            conn.executemany("INSERT OR IGNORE INTO events "
-                             "(ts, kind, ip, service, danger, block_secs) "
-                             "VALUES (?, ?, ?, ?, ?, ?)", rows)
-        else:
-            conn.executemany("INSERT OR IGNORE INTO logins (ts, ip, user, valid) "
-                             "VALUES (?, ?, ?, ?)", rows)
+        conn.executemany(INSERTS[src.name], rows)
         added = conn.total_changes - before
         conn.executemany("INSERT OR IGNORE INTO ips (ip) VALUES (?)",
                          ((ip,) for ip in ips))

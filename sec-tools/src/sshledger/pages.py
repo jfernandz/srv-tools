@@ -1,5 +1,6 @@
-"""The web pages: overview (/), attackers (/ips), one IP (/ip/<addr>) and
-AbuseIPDB reports (/reports). Each is one self-contained HTML document."""
+"""The web pages: overview (/), attackers (/ips), one IP (/ip/<addr>),
+user names tried (/users), accepted logins (/logins) and AbuseIPDB reports
+(/reports). Each is one self-contained HTML document."""
 
 import datetime as dt
 import ipaddress
@@ -9,6 +10,7 @@ import time
 from functools import lru_cache
 
 from . import queries
+from .db import has_table
 from .geomap import world_map
 from .html import (ASSETS, Flags, score_band, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
                    fmt_int, heatmap, ip_url, local, score_badge, share_bar, status_badges,
@@ -140,7 +142,8 @@ def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""
         f'<a href="{esc(url(href, **keep))}"'
         f'{" aria-current=page" if key == active else ""}>{name}</a>'
         for key, name, href in (("overview", "Overview", "/"), ("ips", "Attackers", "/ips"),
-                                ("users", "Users", "/users"), ("reports", "Reports", "/reports")))
+                                ("users", "Users", "/users"), ("logins", "Logins", "/logins"),
+                                ("reports", "Reports", "/reports")))
     toolbar = ""
     if w:
         presets = '<nav class="ranges" aria-label="Time range">' + "".join(
@@ -552,7 +555,16 @@ def ip_page(conn, raw, nonce):
         stat("Login attempts", fmt_int(sum(u["n"] for u in d["users"]))),
     ]) + "</div>"
 
-    parts = [card("sshguard", summary, wide=True)]
+    parts = []
+    if d["accepted"]:
+        rows = [f'<tr><td><code>{esc(a["user"])}</code></td><td>{key_cell(a)}</td>'
+                f'<td class="n">{fmt_int(a["n"])}</td><td class="t opt">{time_cell(a["first"])}</td>'
+                f'<td class="t">{time_cell(a["last"])}</td></tr>' for a in d["accepted"]]
+        warning = (" It also attacked: check that these logins were yours."
+                   if attacks else "")
+        parts.append(card("Logged in", table(["User", "Key", "Logins", "First", "Last"], rows, opt={3}),
+                          wide=True, sub="Logins sshd accepted from this address." + warning))
+    parts.append(card("sshguard", summary, wide=True))
     if attacks:
         parts.append(card("Attacks", attacks_chart(conn, None, ip=ip), wide=True))
 
@@ -638,6 +650,89 @@ def users(conn, params, nonce):
                     "Click a name for the attackers that tried it.")
     return layout("Users", "users", w, body, Flags(), "/users",
                   {"q": q, "valid": valid}, conn=conn, nonce=nonce)
+
+
+# --- /logins ------------------------------------------------------------
+
+def key_cell(r):
+    """The key a login used (type and fingerprint, shortened), or its method."""
+    if not r["fingerprint"]:
+        return f'<span class="muted">{esc(r["method"])}</span>'
+    fp = r["fingerprint"]
+    short = fp[:15] + "…" if len(fp) > 16 else fp
+    return (f'<code title="{esc(r["method"])} {esc(r["key_type"] or "")} {esc(fp)}">'
+            f'{esc(r["key_type"] or "")} {esc(short)}</code>')
+
+
+def new_badge(first, w, what):
+    if w.preset == "all" or first is None or first < w.since:
+        return ""
+    return (f' <span class="badge warn" title="first login with this {what} ever: '
+            f'{esc(local(first))}"><i class="dot"></i>new</span>')
+
+
+def logins(conn, params, nonce):
+    w = params.window(conn)
+    flags = Flags()
+    if not has_table(conn, "accepted"):
+        body = card("Logins", '<p class="empty">No logins imported yet: the importer adds them '
+                              "on its next run.</p>", wide=True)
+        return layout("Logins", "logins", w, body, flags, "/logins", conn=conn, nonce=nonce)
+    k = queries.accepted_totals(conn, w.since, w.until)
+    stats = "".join([
+        stat("Logins", fmt_int(k["logins"]), "accepted by sshd"),
+        stat("Keys", fmt_int(k["keys"]), f'{fmt_int(k["new_keys"])} new' if w.preset != "all" else ""),
+        stat("Origins", fmt_int(k["ips"]), f'{fmt_int(k["new_ips"])} new' if w.preset != "all" else ""),
+        stat("Users", fmt_int(k["users"])),
+    ])
+    parts = [f'<div class="stats hero">{stats}</div>']
+
+    now = dt.datetime.now()
+    if w.hourly:
+        per = queries.accepted_per_day(conn, w.since, w.until, hourly=True)
+        end = min(w.end_dt, now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1))
+        buckets, unit = bucket_hours(per, w.first_dt, end)
+    else:
+        per = queries.accepted_per_day(conn, w.since, w.until)
+        buckets, unit = bucket_days(per, w.first, min(w.last, now.date()))
+    chart = (bar_chart(buckets, [("Logins", "s1")], "login", f"Logins per {unit}, {w.label}", "/logins")
+             if per and buckets else '<p class="empty">No logins in this period.</p>')
+    parts.append(card("Logins", chart, wide=True, sub=f"Logins sshd accepted, {esc(w.label)}"))
+
+    rows = [f'<tr><td><code>{esc(r["user"])}</code></td><td>{key_cell(r)}{new_badge(r["first"], w, "key")}</td>'
+            f'<td class="n">{fmt_int(r["n"])}</td><td class="n">{fmt_int(r["ips"])}</td>'
+            f'<td class="t opt">{time_cell(r["first"])}</td><td class="t">{time_cell(r["last"])}</td></tr>'
+            for r in queries.accepted_keys(conn, w.since, w.until)]
+    parts.append(card("Keys", table(["User", "Key", "Logins", "Origins", "First ever", "Last"], rows, opt={4}),
+                      wide=True, sub="Per user and key; new: its first login ever is in this period."))
+
+    rows = []
+    for r in queries.accepted_origins(conn, w.since, w.until):
+        org = f'AS{r["asn"]} {r["as_org"] or ""}'.strip() if r["asn"] else ""
+        place = ", ".join(x for x in (r["city"], country_name(r["country"])) if x)
+        warn = (' <span class="badge crit" title="this address also attacked: sshguard logged '
+                'attacks from it"><i class="dot"></i>also attacked</span>' if r["attacker"] else "")
+        rows.append(
+            f'<tr><td><a class="ip" href="{esc(ip_url(r["ip"]))}">{esc(r["ip"])}</a>'
+            f'{new_badge(r["first"], w, "address")}{warn}</td>'
+            f'<td><span class="country" title="{esc(place)}">{flags(r["country"])}'
+            f'<span class="opt">{esc(r["city"] or "")}</span></span></td>'
+            f'<td class="opt org">{esc(org)}</td><td class="n">{fmt_int(r["n"])}</td>'
+            f'<td><code>{esc((r["users"] or "").replace(",", ", "))}</code></td>'
+            f'<td class="n opt">{fmt_int(r["keys"])}</td>'
+            f'<td class="t opt">{time_cell(r["first"])}</td><td class="t">{time_cell(r["last"])}</td></tr>')
+    parts.append(card("Origins", table(["IP", "Where", "Network", "Logins", "Users", "Keys", "First ever", "Last"],
+                                       rows, opt={2, 5, 6}),
+                      wide=True, sub="Per address; new: its first login ever is in this period."))
+
+    rows = [f'<tr><td class="t">{esc(local(r["ts"], with_seconds=True))}</td><td><code>{esc(r["user"])}</code></td>'
+            f'<td>{key_cell(r)}</td><td><a class="ip" href="{esc(ip_url(r["ip"]))}">{esc(r["ip"])}</a></td>'
+            f'<td><span class="country">{flags(r["country"])}<span class="opt">{esc(r["city"] or "")}</span></span></td></tr>'
+            for r in queries.accepted_recent(conn, w.since, w.until)]
+    parts.append(card("Latest logins", table(["Time", "User", "Key", "IP", "Where"], rows), wide=True))
+
+    body = f'<div class="grid">{"".join(parts)}</div>'
+    return layout("Logins", "logins", w, body, flags, "/logins", conn=conn, nonce=nonce)
 
 
 # --- /reports ------------------------------------------------------------

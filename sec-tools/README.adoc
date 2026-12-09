@@ -4,7 +4,7 @@
 
 Timers fill the database (`/var/lib/sshledger/attacks.db`):
 
-`sshledger-import.timer`:: Every 10 minutes, imports what is new in the journal: sshguard's attacks, blocks and unblocks (and its restarts, which lift the temporary blocks), and the user names tried in sshd (`Invalid user ...`, and failed attempts on existing accounts such as `root`). Each IP is located offline, with its city, coordinates and ASN.
+`sshledger-import.timer`:: Every 10 minutes, imports what is new in the journal: sshguard's attacks, blocks and unblocks (and its restarts, which lift the temporary blocks), and the user names tried in sshd (`Invalid user ...`, and failed attempts on existing accounts such as `root`), and the logins sshd accepted (user, method, key type and fingerprint, address). Each IP is located offline, with its city, coordinates and ASN.
 `sshledger-geoip.timer`:: Keeps the https://db-ip.com/db/lite.php[DB-IP Lite] databases up to date (downloads monthly) and locates every IP again with a newer one.
 `sshledger-abuseipdb.timer`:: Once a day, reports the new attacks to AbuseIPDB (see <<reporting>>).
 
@@ -104,6 +104,7 @@ The pages:
 `/`:: Totals, a world map (countries colored by attacks on a log scale, and a dot per place the attackers were located at; click a country for its attackers; zoom by dragging a box with the mouse, with the buttons, Ctrl + wheel, a pinch or a double-click; move with the middle button, Shift + drag or one finger; from 2x on, the places are named, biggest first, leaving out names that would overlap), attacks per day (other attackers and research scanners), attacks by weekday and hour, top countries, networks (ASN) and user names tried, research scanners, the latest attackers and the AbuseIPDB quota left today.
 `/ips`:: Every attacking IP: its attacks, login tries (failed logins and invalid users, from sshd; none got in), how many times sshguard blocked it (`forever`: blacklisted), its AbuseIPDB score and whether it is blocked now. Filtered by country, network, blocks (now, ever, blacklisted, never), AbuseIPDB score band, research scanners (exclude, only, or one of them), a user name the IP tried and IP prefix; a click on a pill in the list (a score, `blocked`, `scanner: ...`, a block count) adds its filter. Sorted by last or first attack, attacks, score, login tries or blocks.
 `/ip/<address>`:: One IP: location and network, its attacks per day, sshguard's log, the user names it tried, its AbuseIPDB check and what was reported.
+`/logins`:: The logins sshd accepted: per day, per user and key (a key's first login ever in the range is marked `new`), per address (`new` likewise, and `also attacked` when sshguard logged attacks from it too) and the latest ones. An IP's page lists its logins too.
 `/users`:: Every user name tried (failed logins and invalid users; none got in), with attempts, IPs and first and last try; searchable, or only the accounts that exist here. A name links to the attackers that tried it. Failed logins from the host itself (`127.0.0.1`) are counted here but are no attackers: sshguard ignores them.
 `/reports`:: What was reported to AbuseIPDB and what it rejected.
 
@@ -148,6 +149,7 @@ One file, `/var/lib/sshledger/attacks.db` (mode 0640, group `sshledger`). Its sc
 
 `events`:: sshguard's attacks, blocks, unblocks, starts and stops.
 `logins`:: User names tried.
+`accepted`:: Logins sshd accepted (schema version 2; the first import after upgrading from 0.5 reads the whole journal for them, which takes a while: half a minute for ~190,000 logins). Until then the pages say none were imported.
 `ips`:: Location and ASN of each IP.
 `abuse_checks`:: The last AbuseIPDB answer per IP.
 `reports`:: What was reported.
