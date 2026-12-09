@@ -345,7 +345,12 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 }
 .maphint { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 0.72rem; color: var(--ink-2);
   background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 1px 6px; border-radius: 4px; }
-@media (max-width: 760px) { .maphint { display: none; } }
+@media (max-width: 760px) {
+  .maphint { display: none; }
+  /* the map is only ~150 px tall on a phone: the buttons go in a row */
+  .mapctl { flex-direction: row; top: 6px; left: 6px; }
+  .mapctl button { width: 28px; height: 28px; font-size: 1rem; }
+}
 .mapctl svg { width: 16px; height: 16px; display: block; margin: auto;
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .mapctl .exit, .map.full .mapctl .enter { display: none; }
@@ -357,7 +362,10 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   display: flex; align-items: center; justify-content: center;
 }
 .map.full svg { width: min(100vw, calc(100dvh * var(--ar, 2.25))); touch-action: none; }
-.map.full .mapctl { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+/* plain offsets: where max()/env() are not understood the declaration is
+   dropped at computed time, and an absolute child of a centering flex box
+   then lands in its middle */
+.map.full .mapctl { top: 8px; left: 8px; }
 html.mapfull { overflow: hidden; }
 .map a:focus { outline: none; }
 .place {
