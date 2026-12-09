@@ -2,7 +2,9 @@
 
 Collection of small systemd-based tools for a home server (a Raspberry Pi 4 running Raspberry Pi OS / Debian 13, plus Arch Linux machines). Each tool lives in its own top-level directory and is packaged and versioned independently.
 
-Per-tool background and open questions (p2p-tools, sec-tools): @.claude/project-context.md
+Per-tool background and open questions (p2p-tools, sec-tools, reverse tunnel): @.claude/project-context.md
+
+Private, machine-specific details (IPs, host names, keys; git-ignored, may be missing): @.claude/project-context.local.md
 
 ## Layout
 

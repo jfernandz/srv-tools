@@ -5,3 +5,4 @@ __pycache__/
 */aur/pkg/
 *.pkg.tar.*
 */pkg/build/
+.claude/*.local.md
