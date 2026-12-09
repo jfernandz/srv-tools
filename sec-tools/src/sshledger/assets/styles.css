@@ -346,6 +346,19 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .maphint { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 0.72rem; color: var(--ink-2);
   background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 1px 6px; border-radius: 4px; }
 @media (max-width: 760px) { .maphint { display: none; } }
+.mapctl svg { width: 16px; height: 16px; display: block; margin: auto;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.mapctl .exit, .map.full .mapctl .enter { display: none; }
+.map.full .mapctl .exit { display: inline; }
+/* full screen: the map over everything, as big as the screen allows with
+   its proportions kept (the zoom maths rely on them); turn the phone */
+.map.full {
+  position: fixed; inset: 0; z-index: 50; border-radius: 0; background: var(--page);
+  display: flex; align-items: center; justify-content: center;
+}
+.map.full svg { width: min(100vw, calc(100dvh * var(--ar, 2.25))); touch-action: none; }
+.map.full .mapctl { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+html.mapfull { overflow: hidden; }
 .map a:focus { outline: none; }
 .place {
   fill: var(--ink); fill-opacity: 0.55;

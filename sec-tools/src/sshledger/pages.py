@@ -14,7 +14,7 @@ import sshledger
 from . import keys, queries
 from .db import has_table
 from .geomap import world_map
-from .html import (ASSETS, Flags, score_band, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
+from .html import (ASSETS, Flags, pill, score_band, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
                    fmt_int, heatmap, ip_url, local, score_badge, share_bar, status_badges,
                    time_cell, url)
 from .textreport import blocked_now
@@ -345,8 +345,9 @@ def overview(conn, params, nonce, static=False):
                                                   opt={3})))
 
     rows = []
+    logins = queries.login_users(conn)
     for r in queries.top_users(conn, w.since, w.until, 15):
-        rows.append(f'<tr><td>{user_cell(r["user"], r["valid"], w.qs)}</td><td class="n">{fmt_int(r["n"])}</td>'
+        rows.append(f'<tr><td>{user_cell(r["user"], r["valid"], w.qs, logins)}</td><td class="n">{attempts_cell(r)}</td>'
                     f'<td class="n">{fmt_int(r["ips"])}</td></tr>')
     parts.append(card("User names tried", table(["User", "Attempts", "IPs"], rows),
                       f'<a class="more" href="{esc(url("/users", **w.qs))}">all</a>',
@@ -410,14 +411,31 @@ def abuse_args(c):
     return c["score"], c["total_reports"], c["distinct_users"], c["last_reported"], c["whitelisted"]
 
 
-def user_cell(user, valid, keep):
-    """A user name tried, linking to the attackers that tried it."""
-    mark = (' <span class="badge warn" title="an account that exists here"><i class="dot"></i>exists</span>'
-            if valid else "")
+def user_cell(user, valid, keep, logins=None):
+    """A user name tried, linking to the attackers that tried it. logins:
+    {user: accepted logins ever}: an account in use gets a "logs in" pill
+    (to the Logins page) instead of "exists"."""
+    n = (logins or {}).get(user)
+    if n:
+        mark = " " + pill('<i class="dot"></i>logs in', url("/logins", **keep),
+                          f'class="badge ok" title="an account in use: {n:,} accepted logins"')
+    elif valid:
+        mark = ' <span class="badge warn" title="an account that exists here"><i class="dot"></i>exists</span>'
+    else:
+        mark = ""
     if not user:
         return f'<code class="muted">(empty)</code>{mark}'
     return (f'<a href="{esc(url("/ips", user=user, **keep))}" title="the attackers that tried it">'
             f'<code>{esc(user)}</code></a>{mark}')
+
+
+def attempts_cell(r):
+    """Attempts, with those from addresses that also logged in apart."""
+    own = r["own"] or 0
+    if not own:
+        return fmt_int(r["n"])
+    return (f'{fmt_int(r["n"])} <span class="muted" title="from this host or from addresses that also logged in: '
+            f'likely your own mistakes, e.g. a key tried before the right one">({fmt_int(own)} own)</span>')
 
 
 def blocks_cell(n, forever, link=None):
@@ -620,8 +638,9 @@ def ip_page(conn, raw, nonce):
     parts.append(card("Reported to AbuseIPDB", table(["Sent", "Attacks", "Up to", "Result"], rows)))
 
     rows = []
+    logins = queries.login_users(conn)
     for u in d["users"]:
-        rows.append(f'<tr><td>{user_cell(u["user"], u["valid"], {"range": "all"})}</td>'
+        rows.append(f'<tr><td>{user_cell(u["user"], u["valid"], {"range": "all"}, logins)}</td>'
                     f'<td class="n">{fmt_int(u["n"])}</td><td class="t">{time_cell(u["last"])}</td></tr>')
     parts.append(card("User names tried", table(["User", "Attempts", "Last"], rows)))
 
@@ -653,7 +672,8 @@ def users(conn, params, nonce):
     page = params.page()
     rows_, total = queries.users(conn, w.since, w.until, q, valid, PAGE_SIZE, (page - 1) * PAGE_SIZE)
     keep = {"q": q, "valid": valid, **w.qs}
-    rows = [f'<tr><td>{user_cell(r["user"], r["valid"], w.qs)}</td><td class="n">{fmt_int(r["n"])}</td>'
+    logins = queries.login_users(conn)
+    rows = [f'<tr><td>{user_cell(r["user"], r["valid"], w.qs, logins)}</td><td class="n">{attempts_cell(r)}</td>'
             f'<td class="n">{fmt_int(r["ips"])}</td><td class="t opt">{time_cell(r["first"])}</td>'
             f'<td class="t">{time_cell(r["last"])}</td></tr>' for r in rows_]
     hidden = "".join(f'<input type="hidden" name="{k}" value="{esc(v)}">' for k, v in w.qs.items())

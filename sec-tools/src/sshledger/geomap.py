@@ -105,6 +105,10 @@ def world_map(countries, places, country_url):
                 '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>'
                 '<button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>'
                 '<button type="button" data-zoom="reset" aria-label="Whole world" title="Whole world">⟲</button>'
+                '<button type="button" data-zoom="full" aria-label="Full screen" title="Full screen" '
+                'aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true">'
+                '<path class="enter" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>'
+                '<path class="exit" d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4"/></svg></button>'
                 '</div><p class="maphint" hidden>Drag a box, Ctrl + wheel or double-click to zoom; '
                 'middle button or Shift + drag to move</p>')
     return (f'<figure class="map"><svg viewBox="0 0 {w["width"]} {w["height"]}" '

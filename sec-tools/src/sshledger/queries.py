@@ -110,6 +110,21 @@ def like(text):
     return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def own_sql(conn):
+    """Attempts from this host itself or from an address that also logged
+    in (so likely one's own mistakes, e.g. a key tried before the right
+    one): 1 or 0 per row."""
+    local = "ip IN ('127.0.0.1', '::1')"
+    return f"({local} OR ip IN (SELECT ip FROM accepted))" if has_table(conn, "accepted") else f"({local})"
+
+
+def login_users(conn):
+    """{user: accepted logins ever}."""
+    if not has_table(conn, "accepted"):
+        return {}
+    return dict(conn.execute("SELECT user, sum(n) FROM accepted GROUP BY user").fetchall())
+
+
 def users(conn, since, until, q=None, valid=None, limit=100, offset=0):
     """User names tried in the window: (rows, total count). q: part of the
     name; valid: only accounts that exist here."""
@@ -122,7 +137,7 @@ def users(conn, since, until, q=None, valid=None, limit=100, offset=0):
     total = conn.execute(f"SELECT count(*) FROM (SELECT user FROM logins WHERE {cond} GROUP BY user{having})",
                          args).fetchone()[0]
     rows = conn.execute(
-        "SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips, "
+        f"SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips, sum({own_sql(conn)}) AS own, "
         f"min(ts) AS first, max(ts) AS last FROM logins WHERE {cond} GROUP BY user{having} "
         "ORDER BY n DESC, user LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
     return rows, total
@@ -130,7 +145,7 @@ def users(conn, since, until, q=None, valid=None, limit=100, offset=0):
 
 def top_users(conn, since, until, limit=15):
     return conn.execute(
-        "SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips "
+        f"SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips, sum({own_sql(conn)}) AS own "
         "FROM logins WHERE ts >= ? AND ts < ? GROUP BY user ORDER BY n DESC, user LIMIT ?",
         (since, until, limit)).fetchall()
 

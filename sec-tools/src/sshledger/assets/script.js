@@ -1,10 +1,14 @@
-// Tooltips for the chart marks ([data-tip]): on hover and on keyboard focus.
+// Tooltips for the chart marks ([data-tip]): on hover and on keyboard focus;
+// on a touch screen, on a tap: the tip stays up until the next tap
+// elsewhere, and a mark that is a link (a country on the map) takes a
+// first tap to show its tip and a second one to follow it.
 // The text only ever goes through textContent: it can hold attacker data.
 (function () {
   "use strict";
   var tip = document.getElementById("tip");
   if (!tip) return;
   var current = null;
+  var touch = false, armed = null;
 
   function show(el, x, y) {
     var lines = (el.getAttribute("data-tip") || "").split("\n");
@@ -37,6 +41,22 @@
     return e.target.closest ? e.target.closest("[data-tip]") : null;
   }
 
+  document.addEventListener("pointerdown", function (e) {
+    touch = e.pointerType !== "mouse";
+    if (touch && !target(e)) { hide(); armed = null; }
+  }, true);
+  document.addEventListener("click", function (e) {
+    if (!touch) return;
+    var el = target(e);
+    if (!el || !e.target.closest("a[href]")) return;
+    if (armed !== el) {
+      e.preventDefault();
+      armed = el;
+      show(el, e.clientX, e.clientY);
+    } else {
+      armed = null;
+    }
+  }, true);
   document.addEventListener("pointerover", function (e) {
     var el = target(e);
     if (el) show(el, e.clientX, e.clientY);
@@ -45,16 +65,19 @@
     if (current && target(e) === current) place(e.clientX, e.clientY);
   });
   document.addEventListener("pointerout", function (e) {
+    if (e.pointerType !== "mouse") return;     // a tap leaves the tip up
     if (current && !current.contains(e.relatedTarget)) hide();
   });
   document.addEventListener("focusin", function (e) {
+    if (touch) return;                         // the tap already showed it
     var el = target(e);
     if (!el) return;
     var r = el.getBoundingClientRect();
     show(el, r.left + r.width / 2, r.top);
   });
-  document.addEventListener("focusout", hide);
+  document.addEventListener("focusout", function () { if (!touch) hide(); });
   document.addEventListener("keydown", function (e) {
+    touch = false;
     if (e.key === "Escape") hide();
   });
   window.addEventListener("scroll", hide, { passive: true });
@@ -228,11 +251,51 @@
       return { x: view.x + W / view.k / 2, y: view.y + H / view.k / 2, fx: 0.5, fy: 0.5 };
     }
 
+    // Full screen: the browser's (and landscape on phones that allow it),
+    // or, where there is none (iPhone), the map over the whole page. The
+    // tooltip moves into the map meanwhile: in the browser's full screen
+    // only the map is drawn.
+    var tipEl = document.getElementById("tip");
+    var fullBtn = ctl && ctl.querySelector('[data-zoom="full"]');
+    function setFull(on) {
+      fig.classList.toggle("full", on);
+      document.documentElement.classList.toggle("mapfull", on);
+      if (tipEl) (on ? fig : document.body).appendChild(tipEl);
+      if (fullBtn) {
+        fullBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        fullBtn.title = on ? "Exit full screen" : "Full screen";
+        fullBtn.setAttribute("aria-label", fullBtn.title);
+      }
+      apply();
+    }
+    function toggleFull() {
+      if (fig.classList.contains("full")) {
+        if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+        setFull(false);
+        return;
+      }
+      setFull(true);
+      if (fig.requestFullscreen) {
+        fig.requestFullscreen().then(function () {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock("landscape").catch(function () {});
+          }
+        }).catch(function () {});
+      }
+    }
+    document.addEventListener("fullscreenchange", function () {
+      if (!document.fullscreenElement && fig.classList.contains("full")) setFull(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && fig.classList.contains("full") && !document.fullscreenElement) setFull(false);
+    });
+
     if (ctl) ctl.addEventListener("click", function (e) {
       var b = e.target.closest("button");
       if (!b) return;
       var z = b.getAttribute("data-zoom");
-      if (z === "in") zoomAt(view.k * STEP, center());
+      if (z === "full") toggleFull();
+      else if (z === "in") zoomAt(view.k * STEP, center());
       else if (z === "out") zoomAt(view.k / STEP, center());
       else { view = { x: 0, y: 0, k: 1 }; apply(); }
     });
