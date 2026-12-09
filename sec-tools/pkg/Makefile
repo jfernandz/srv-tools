@@ -9,9 +9,11 @@ UNITS     := sshledger-import.service sshledger-import.timer \
 # the history and the web pages; reporting to AbuseIPDB
 # (sshledger-abuseipdb.timer) is enabled apart
 MAIN_UNIT := sshledger-import.timer sshledger-geoip.timer sshledger-web.socket
-EXAMPLES  := sshledger-abuseipdb.env.example
-# the AbuseIPDB key goes in it: 0600; starts as a dry run (ABUSEIPDB_SEND=no)
-CONFIGS    = sshledger-abuseipdb.env.example:$(ENV_DIR)/sshledger-abuseipdb.env:0600
+EXAMPLES  := sshledger-abuseipdb.env.example sshledger-keys.example
+# the AbuseIPDB key goes in it: 0600; starts as a dry run (ABUSEIPDB_SEND=no).
+# keys: names for the SSH keys on the Logins page (no secrets: 0644)
+CONFIGS    = sshledger-abuseipdb.env.example:$(ENV_DIR)/sshledger-abuseipdb.env:0600 \
+             sshledger-keys.example:$(SYSCONFDIR)/sshledger/keys:0644
 SYSUSERS  := sshledger.sysusers
 
 include ../../mk/common.mk

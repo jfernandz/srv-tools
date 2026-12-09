@@ -20,7 +20,7 @@ Then come the top users tried and the top countries. With `--check` it adds Abus
 
 == Install
 
-On Arch, `makepkg -si` in `aur/`: the package also creates the `sshledger` user and `/etc/default/sshledger-abuseipdb.env` (mode 0600; pacman keeps it once edited), so there is nothing else to set up. Anywhere else, from `pkg/`:
+On Arch, `makepkg -si` in `aur/`: the package also creates the `sshledger` user, `/etc/default/sshledger-abuseipdb.env` (mode 0600) and `/etc/sshledger/keys` (pacman keeps both once edited), so there is nothing else to set up. Anywhere else, from `pkg/`:
 
 [source,bash]
 ----
@@ -37,7 +37,7 @@ sudo make install setup
 
 * creates the `sshledger` system user (sysusers);
 * installs `python3-maxminddb` with `apt-get` if it is missing;
-* creates `/etc/default/sshledger-abuseipdb.env` (mode 0600, never overwritten).
+* creates `/etc/default/sshledger-abuseipdb.env` (mode 0600) and `/etc/sshledger/keys`, never overwritten.
 
 Nothing runs until you enable it:
 
@@ -104,7 +104,7 @@ The pages:
 `/`:: Totals, a world map (countries colored by attacks on a log scale, and a dot per place the attackers were located at; click a country for its attackers; zoom by dragging a box with the mouse, with the buttons, Ctrl + wheel, a pinch or a double-click; move with the middle button, Shift + drag or one finger; from 2x on, the places are named, biggest first, leaving out names that would overlap), attacks per day (other attackers and research scanners), attacks by weekday and hour, top countries, networks (ASN) and user names tried, research scanners, the latest attackers and the AbuseIPDB quota left today.
 `/ips`:: Every attacking IP: its attacks, login tries (failed logins and invalid users, from sshd; none got in), how many times sshguard blocked it (`forever`: blacklisted), its AbuseIPDB score and whether it is blocked now. Filtered by country, network, blocks (now, ever, blacklisted, never), AbuseIPDB score band, research scanners (exclude, only, or one of them), a user name the IP tried and IP prefix; a click on a pill in the list (a score, `blocked`, `scanner: ...`, a block count) adds its filter. Sorted by last or first attack, attacks, score, login tries or blocks.
 `/ip/<address>`:: One IP: location and network, its attacks per day, sshguard's log, the user names it tried, its AbuseIPDB check and what was reported.
-`/logins`:: The logins sshd accepted: per day, per user and key (a key's first login ever in the range is marked `new`), per address (`new` likewise, and `also attacked` when sshguard logged attacks from it too) and the latest ones (per hour: how many, first and last). An IP's page lists its logins too.
+`/logins`:: The logins sshd accepted: per day, per user and key (a key's first login ever in the range is marked `new`), per address (`new` likewise, and `also attacked` when sshguard logged attacks from it too) and the latest ones (per hour: how many, first and last). An IP's page lists its logins too. Keys are named from `/etc/sshledger/keys` (see <<keys>>).
 `/users`:: Every user name tried (failed logins and invalid users; none got in), with attempts, IPs and first and last try; searchable, or only the accounts that exist here. A name links to the attackers that tried it. Failed logins from the host itself (`127.0.0.1`) are counted here but are no attackers: sshguard ignores them.
 `/reports`:: What was reported to AbuseIPDB and what it rejected.
 
@@ -113,6 +113,18 @@ Most pages take a time range: a preset (the last 24 hours, or 7, 30, 90 or 365 w
 Each page is a single HTML document with its styles, script and flags inside: nothing is loaded from elsewhere, and a strict Content-Security-Policy keeps it that way. The server answers only `GET` and `HEAD`, and only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, so a web page can't reach it through DNS rebinding.
 
 By hand, `sshledger web --listen 127.0.0.1:8022` (or `--listen PATH` for a Unix socket) serves the pages from the database `--db` names, until you stop it.
+
+[[keys]]
+=== Key names
+
+`/etc/sshledger/keys` (or `$SSHLEDGER_KEYS`) names the SSH keys on the Logins page: one key per line, its fingerprint and a name (`SHA256:... laptop`). The listing of `ssh-keygen -l` works as it is, with each key's comment as its name:
+
+[source,bash]
+----
+ssh-keygen -lf ~/.ssh/authorized_keys | sudo tee -a /etc/sshledger/keys
+----
+
+Once the file names any key, the keys it does not name are marked `unnamed`: a key you don't recognise stands out. The file is read again when it changes. It is readable by everyone (mode 0644): put nothing private in the names.
 
 [[reporting]]
 == Reporting
@@ -165,6 +177,7 @@ The importer remembers a cursor per source, so each run reads only what is new. 
 `src/sshledger-abuseipdb.{service,timer}`:: Daily reporting.
 `src/sshledger-abuseipdb.env.example`:: Its settings, installed as `/etc/default/sshledger-abuseipdb.env`.
 `src/sshledger-web.{socket,service}`:: The web pages.
+`src/sshledger-keys.example`:: Installed as `/etc/sshledger/keys`, the key names.
 `src/sshledger.sysusers`:: The `sshledger` user.
 `src/sshledger/assets/`:: The pages' stylesheet and script, the flags (`flags.json`, generated by `tools/build-flags.py` from https://github.com/lipis/flag-icons[flag-icons]) and the world map (`world.json`, generated by `tools/build-map.py` from Natural Earth: Equal Earth projection, 8000 units wide and simplified to 1.5 units so it stays sharp up to the 32x zoom, no Antarctica).
 

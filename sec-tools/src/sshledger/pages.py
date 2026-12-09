@@ -9,7 +9,7 @@ import socket
 import time
 from functools import lru_cache
 
-from . import queries
+from . import keys, queries
 from .db import has_table
 from .geomap import world_map
 from .html import (ASSETS, Flags, score_band, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
@@ -655,13 +655,21 @@ def users(conn, params, nonce):
 # --- /logins ------------------------------------------------------------
 
 def key_cell(r):
-    """The key a login used (type and fingerprint, shortened), or its method."""
+    """The key a login used: its name (from the keys file) and its type and
+    fingerprint, shortened; without a key, the method."""
     if not r["fingerprint"]:
         return f'<span class="muted">{esc(r["method"])}</span>'
     fp = r["fingerprint"]
     short = fp[:15] + "…" if len(fp) > 16 else fp
-    return (f'<code title="{esc(r["method"])} {esc(r["key_type"] or "")} {esc(fp)}">'
+    names = keys.names()
+    code = (f'<code class="fp" title="{esc(r["method"])} {esc(r["key_type"] or "")} {esc(fp)}">'
             f'{esc(r["key_type"] or "")} {esc(short)}</code>')
+    if name := names.get(fp):
+        return f'<span class="keyname">{esc(name)}</span> {code}'
+    if names:
+        return (f'{code} <span class="badge warn" title="not in {esc(keys.path())}">'
+                f'<i class="dot"></i>unnamed</span>')
+    return code
 
 
 def new_badge(first, w, what):
@@ -704,7 +712,8 @@ def logins(conn, params, nonce):
             f'<td class="t opt">{time_cell(r["first"])}</td><td class="t">{time_cell(r["last"])}</td></tr>'
             for r in queries.accepted_keys(conn, w.since, w.until)]
     parts.append(card("Keys", table(["User", "Key", "Logins", "Origins", "First ever", "Last"], rows, opt={4}),
-                      wide=True, sub="Per user and key; new: its first login ever is in this period."))
+                      wide=True, sub=f"Per user and key; new: its first login ever is in this period. "
+                          f"Names come from {esc(keys.path())}."))
 
     rows = []
     for r in queries.accepted_origins(conn, w.since, w.until):

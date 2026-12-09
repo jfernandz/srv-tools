@@ -1,0 +1,11 @@
+# Names for the SSH keys on the sshledger Logins page: one key per line, its
+# fingerprint and a name. Fingerprints are not secret, but this file is
+# readable by everyone (0644): put nothing private in the names.
+#
+#   SHA256:AbCdEf0123456789AbCdEf0123456789AbCdEf01234 laptop
+#
+# ssh-keygen's listing works as it is (the comment becomes the name):
+#
+#   ssh-keygen -lf ~/.ssh/authorized_keys | sudo tee -a /etc/sshledger/keys
+#
+# A key that is not here shows as "unnamed" (once the file names any key).

@@ -164,6 +164,8 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .crit .dot { background: var(--crit); }
 .info .dot { background: var(--info); }
 .badge.muted { color: var(--ink-2); }
+.keyname { font-weight: 600; white-space: nowrap; }
+.keyname + code.fp { color: var(--ink-2); font-size: 0.85em; }
 
 /* --- stacked columns -------------------------------------------------- */
 .barchart { margin: 4px 0 0; user-select: none; -webkit-user-select: none; }
