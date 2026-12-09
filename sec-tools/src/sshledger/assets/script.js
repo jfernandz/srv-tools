@@ -157,6 +157,40 @@
     var W = vb0.width, H = vb0.height;
     var view = { x: 0, y: 0, k: 1 };          // top-left in map units, zoom factor
     var dots = Array.prototype.slice.call(svg.querySelectorAll(".place"));
+    var labels = Array.prototype.slice.call(svg.querySelectorAll(".plabel")).map(function (t) {
+      return { el: t, x: +t.getAttribute("x"), y: +t.getAttribute("y"), r: +t.getAttribute("data-r"),
+               n: t.textContent.length };
+    });
+    var LABEL_FROM = 2, LABEL_PX = 11;
+
+    // City names once zoomed in: biggest places first, a name is left out
+    // when it would overlap one already shown. Sizes in map units, so the
+    // text stays LABEL_PX on screen whatever the zoom.
+    function layoutLabels(f) {
+      var rw = svg.getBoundingClientRect().width;
+      var on = view.k >= LABEL_FROM && rw > 0;
+      var upx = W / view.k / (rw || 1);           // map units per screen pixel
+      var fs = LABEL_PX * upx, pad = 2 * upx;
+      var x0 = view.x, x1 = view.x + W / view.k, y0 = view.y, y1 = view.y + H / view.k;
+      var placed = [];
+      labels.forEach(function (l) {
+        var show = false;
+        if (on && l.x >= x0 && l.x <= x1 && l.y >= y0 && l.y <= y1) {
+          var r = l.r / f;
+          var bx = l.x + r + 3 * upx, by = l.y - fs * 0.55;
+          var b = { a: bx - pad, b: by - pad, c: bx + l.n * fs * 0.56 + pad, d: by + fs * 1.1 + pad };
+          show = !placed.some(function (o) { return b.a < o.c && b.c > o.a && b.b < o.d && b.d > o.b; });
+          if (show) {
+            placed.push(b);
+            l.el.setAttribute("x", bx.toFixed(2));
+            l.el.setAttribute("font-size", fs.toFixed(2));
+            l.el.setAttribute("stroke-width", (fs * 0.3).toFixed(2));
+          }
+        }
+        if (show) l.el.removeAttribute("display");
+        else l.el.setAttribute("display", "none");
+      });
+    }
     var ctl = fig.querySelector(".mapctl"), hint = fig.querySelector(".maphint");
     if (ctl) ctl.hidden = false;
     if (hint) hint.hidden = false;
@@ -170,6 +204,7 @@
       // dots grow a little when zooming in, not k times
       var f = Math.pow(view.k, 0.85);
       dots.forEach(function (d) { d.setAttribute("r", (d.getAttribute("data-r") / f).toFixed(2)); });
+      layoutLabels(f);
       fig.classList.toggle("zoomed", view.k > 1.001);
     }
     // the map point under a client position

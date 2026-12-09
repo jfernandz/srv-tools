@@ -72,7 +72,7 @@ def world_map(countries, places, country_url):
 
     pmax = max((p["attacks"] for p in places), default=0)
     unit = w["width"] / 1000
-    dots = []
+    dots, labels = [], []
     for p in sorted(places, key=lambda p: -p["attacks"]):
         x, y = project(w, p["lat"], p["lon"])
         r = (DOT_MIN + (DOT_MAX - DOT_MIN) * math.sqrt(p["attacks"] / pmax) if pmax else DOT_MIN) * unit
@@ -80,6 +80,11 @@ def world_map(countries, places, country_url):
         tip = f"{where}\n{plural(p['attacks'], 'attack')} from {plural(p['ips'], 'IP')}"
         dots.append(f'<circle class="place" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" data-r="{r:.1f}" '
                     f'data-tip="{esc(tip)}"/>')
+        if p["city"]:
+            # shown by the page's script once zoomed in, biggest places first,
+            # skipping those that would overlap one already shown
+            labels.append(f'<text class="plabel" x="{x:.1f}" y="{y:.1f}" data-r="{r:.1f}" '
+                          f'display="none">{esc(p["city"])}</text>')
 
     ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(LEVELS + 1))
     legend = (f'<div class="maplegend"><div class="ramp"><span>0</span>{ramp}'
@@ -105,5 +110,6 @@ def world_map(countries, places, country_url):
     return (f'<figure class="map"><svg viewBox="0 0 {w["width"]} {w["height"]}" '
             f'style="--ar:{w["width"] / w["height"]:.4f}" role="img" '
             f'aria-label="World map of the attacks by country and place">'
-            f'{"".join(parts)}<g class="places">{"".join(dots)}</g></svg>{controls}</figure>'
+            f'{"".join(parts)}<g class="places">{"".join(dots)}</g>'
+            f'<g class="labels" aria-hidden="true">{"".join(labels)}</g></svg>{controls}</figure>'
             f'{legend}{table}')

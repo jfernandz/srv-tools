@@ -318,6 +318,11 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke;
 }
 .place:hover { fill-opacity: 1; stroke: var(--ink); }
+.plabel {
+  fill: var(--ink); stroke: var(--surface); paint-order: stroke; stroke-linejoin: round;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500;
+  dominant-baseline: middle; pointer-events: none;
+}
 .maplegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; margin-top: 8px; }
 .maplegend .ramp { margin-top: 0; }
 .dotkey { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--ink-2); }
