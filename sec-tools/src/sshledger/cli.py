@@ -1,13 +1,14 @@
 """The sshledger command line."""
 
 import argparse
+import datetime as dt
 import os
 import sys
 from pathlib import Path
 
 import sshledger
 
-from . import abuseipdb, db, geo, journal, textreport
+from . import abuseipdb, db, digest, geo, journal, textreport
 from .util import env_flag, info, warn
 
 DESCRIPTION = """\
@@ -61,6 +62,14 @@ def parse_args(argv):
                    help="attacks of the last N days "
                    f"(default {abuseipdb.REPORT_DAYS}, or ABUSEIPDB_REPORT_DAYS)")
 
+    s = sub.add_parser("digest", parents=[common],
+                       help="the day's attacks and accepted logins, sent to Telegram with --send "
+                       "(else printed)")
+    s.add_argument("--day", metavar="DATE", default="yesterday",
+                   help="the local day: 2026-12-01, today or yesterday (default)")
+    s.add_argument("--send", action="store_true",
+                   help="send it with TELEGRAM_BOT_TOKEN to TELEGRAM_CHAT_ID")
+
     s = sub.add_parser("web", parents=[common],
                        help="serve the web pages (read-only); started by sshledger-web.socket")
     s.add_argument("--listen", metavar="ADDR",
@@ -70,6 +79,13 @@ def parse_args(argv):
                    "else never)")
 
     args = p.parse_args(argv)
+    if args.command == "digest":
+        today = dt.date.today()
+        days = {"today": today, "yesterday": today - dt.timedelta(days=1)}
+        try:
+            args.day = days.get(args.day) or dt.date.fromisoformat(args.day)
+        except ValueError:
+            p.error(f"bad --day: {args.day}")
     args.since_us = None
     if getattr(args, "since", None):
         try:
@@ -111,6 +127,8 @@ def main(argv=None):
     if args.command == "show":
         show(args, path)
         return
+    if args.command == "digest":
+        sys.exit(digest.run(db.connect(path), args.day, args.send))
     if args.command == "web":
         from . import web
         web.serve(path, args.listen, args.idle_timeout)

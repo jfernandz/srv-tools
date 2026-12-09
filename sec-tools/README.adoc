@@ -7,6 +7,7 @@ Timers fill the database (`/var/lib/sshledger/attacks.db`):
 `sshledger-import.timer`:: Every 10 minutes, imports what is new in the journal: sshguard's attacks, blocks and unblocks (and its restarts, which lift the temporary blocks), and the user names tried in sshd (`Invalid user ...`, and failed attempts on existing accounts such as `root`), and the logins sshd accepted (user, method, key type and fingerprint, address), counted per hour. Each IP is located offline, with its city, coordinates and ASN.
 `sshledger-geoip.timer`:: Keeps the https://db-ip.com/db/lite.php[DB-IP Lite] databases up to date (downloads monthly) and locates every IP again with a newer one.
 `sshledger-abuseipdb.timer`:: Once a day, reports the new attacks to AbuseIPDB (see <<reporting>>).
+`sshledger-digest.timer`:: Every morning, sends a summary of the day before to Telegram (see <<digest>>).
 
 `sshledger show` prints a report from the database. Per attacking IP, it shows:
 
@@ -20,7 +21,7 @@ Then come the top users tried and the top countries. With `--check` it adds Abus
 
 == Install
 
-On Arch, `makepkg -si` in `aur/`: the package also creates the `sshledger` user, `/etc/default/sshledger-abuseipdb.env` (mode 0600) and `/etc/sshledger/keys` (pacman keeps both once edited), so there is nothing else to set up. Anywhere else, from `pkg/`:
+On Arch, `makepkg -si` in `aur/`: the package also creates the `sshledger` user, `/etc/default/sshledger-abuseipdb.env` and `/etc/default/sshledger-digest.env` (mode 0600) and `/etc/sshledger/keys` (pacman keeps them once edited), so there is nothing else to set up. Anywhere else, from `pkg/`:
 
 [source,bash]
 ----
@@ -37,7 +38,7 @@ sudo make install setup
 
 * creates the `sshledger` system user (sysusers);
 * installs `python3-maxminddb` with `apt-get` if it is missing;
-* creates `/etc/default/sshledger-abuseipdb.env` (mode 0600) and `/etc/sshledger/keys`, never overwritten.
+* creates `/etc/default/sshledger-abuseipdb.env`, `/etc/default/sshledger-digest.env` (mode 0600) and `/etc/sshledger/keys`, never overwritten.
 
 Nothing runs until you enable it:
 
@@ -64,6 +65,8 @@ sshledger show --check > report.txt
 * `import` reads the journal;
 * `update-geoip` refreshes DB-IP;
 * `report` reports to AbuseIPDB.
+
+`digest` only reads it: `sshledger digest` prints yesterday's summary (`--day 2026-12-01`, `today`), `--send` sends it to Telegram.
 
 `show --check` checks the IPs whose AbuseIPDB data is older than 7 days. Without write access it shows what the database has and checks nothing.
 
@@ -153,7 +156,29 @@ sudoedit /etc/default/sshledger-abuseipdb.env   # ABUSEIPDB_SEND=yes
 sudo systemctl enable --now sshledger-abuseipdb.timer
 ----
 
-`make` also provides `disable`, `start`, `stop` (for the import and geoip timers and the web socket), `uninstall` (keeps the env file, the database, `/var/cache/sshledger` and the user) and `reload`.
+`make` also provides `disable`, `start`, `stop` (for the import and geoip timers and the web socket), `uninstall` (keeps the env files, the database, `/var/cache/sshledger` and the user) and `reload`.
+
+[[digest]]
+== Daily digest
+
+`sshledger digest` sums up one local day (yesterday by default):
+
+* attacks and attacking IPs (how many new), against the daily average of the 7 days before;
+* blocks, the top countries and networks, the user names tried (`(exists)`: an account on this host) and the research scanners;
+* what was reported to AbuseIPDB, and the quota left;
+* the logins sshd accepted, per key (named from `/etc/sshledger/keys`), with an alert for a key or an origin seen for the first time ever, for a login without a key (e.g. a password), and for an origin that also attacked that day.
+
+With `--send` it goes to Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), else it is printed. `SSHLEDGER_WEB_URL` (e.g. `http://127.0.0.1:8022`, see <<web>>) adds a link to the day's pages. Sending is retried three times; it fails the unit if Telegram cannot be reached.
+
+`sshledger-digest.service` runs `sshledger import` and `sshledger digest --send` as `sshledger`, with the env file `/etc/default/sshledger-digest.env` (mode 0600). `sshledger-digest.timer` starts it every day at 08:00.
+
+[source,bash]
+----
+sshledger digest                                # print yesterday's, as it will be sent
+sudoedit /etc/default/sshledger-digest.env      # TELEGRAM_BOT_TOKEN=..., TELEGRAM_CHAT_ID=...
+sudo make -C pkg run-digest                     # send it now, shows the journal
+sudo systemctl enable --now sshledger-digest.timer
+----
 
 == Database
 
@@ -176,6 +201,7 @@ The importer remembers a cursor per source, so each run reads only what is new. 
 `src/sshledger-import.{service,timer}`, `src/sshledger-geoip.{service,timer}`:: The history.
 `src/sshledger-abuseipdb.{service,timer}`:: Daily reporting.
 `src/sshledger-abuseipdb.env.example`:: Its settings, installed as `/etc/default/sshledger-abuseipdb.env`.
+`src/sshledger-digest.{service,timer}`, `src/sshledger-digest.env.example`:: The Telegram digest; its settings go to `/etc/default/sshledger-digest.env`.
 `src/sshledger-web.{socket,service}`:: The web pages.
 `src/sshledger-keys.example`:: Installed as `/etc/sshledger/keys`, the key names.
 `src/sshledger.sysusers`:: The `sshledger` user.

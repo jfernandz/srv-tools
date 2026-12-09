@@ -5,14 +5,18 @@ PKGDATA    = $(patsubst $(SRC_DIR)/%,%,$(wildcard $(SRC_DIR)/sshledger/*.py $(SR
 UNITS     := sshledger-import.service sshledger-import.timer \
              sshledger-geoip.service sshledger-geoip.timer \
              sshledger-abuseipdb.service sshledger-abuseipdb.timer \
+             sshledger-digest.service sshledger-digest.timer \
              sshledger-web.socket sshledger-web.service
 # the history and the web pages; reporting to AbuseIPDB
-# (sshledger-abuseipdb.timer) is enabled apart
+# (sshledger-abuseipdb.timer) and the Telegram digest (sshledger-digest.timer)
+# are enabled apart, once their env files have the keys
 MAIN_UNIT := sshledger-import.timer sshledger-geoip.timer sshledger-web.socket
-EXAMPLES  := sshledger-abuseipdb.env.example sshledger-keys.example
+EXAMPLES  := sshledger-abuseipdb.env.example sshledger-digest.env.example sshledger-keys.example
 # the AbuseIPDB key goes in it: 0600; starts as a dry run (ABUSEIPDB_SEND=no).
+# digest: the Telegram bot token, 0600.
 # keys: names for the SSH keys on the Logins page (no secrets: 0644)
 CONFIGS    = sshledger-abuseipdb.env.example:$(ENV_DIR)/sshledger-abuseipdb.env:0600 \
+             sshledger-digest.env.example:$(ENV_DIR)/sshledger-digest.env:0600 \
              sshledger-keys.example:$(SYSCONFDIR)/sshledger/keys:0644
 SYSUSERS  := sshledger.sysusers
 
@@ -20,7 +24,7 @@ include ../../mk/common.mk
 
 ENV_DEST := $(ENV_DIR)/sshledger-abuseipdb.env
 
-.PHONY: deps uninstall-note run
+.PHONY: deps uninstall-note run run-digest
 
 # python3 (with sqlite3), journalctl and the maxminddb module (geolocation)
 deps:
@@ -41,10 +45,16 @@ endif
 
 uninstall: uninstall-note
 uninstall-note:
-	@echo "Kept $(ENV_DEST) (contains the AbuseIPDB key), the database in /var/lib/sshledger,"
+	@echo "Kept $(ENV_DEST) (contains the AbuseIPDB key), $(ENV_DIR)/sshledger-digest.env"
+	@echo "(the Telegram token), the database in /var/lib/sshledger,"
 	@echo "/var/cache/sshledger and the sshledger user; remove them by hand if no longer needed."
 
 # Run the report once now and show its output.
 run: reload
 	systemctl start sshledger-abuseipdb.service
 	journalctl -u sshledger-abuseipdb.service -n 20 --no-pager -o cat
+
+# Send the digest of yesterday now and show its output.
+run-digest: reload
+	systemctl start sshledger-digest.service
+	journalctl -u sshledger-digest.service -n 20 --no-pager -o cat
