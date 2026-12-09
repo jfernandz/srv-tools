@@ -83,6 +83,16 @@ def top_countries(conn, since, until, limit=None):
     return conn.execute(sql, (since, until)).fetchall()
 
 
+def places(conn, since, until):
+    """Where the attackers were located: one row per coordinate."""
+    return conn.execute(
+        "SELECT i.lat, i.lon, max(i.city) AS city, max(i.country) AS country, "
+        "count(*) AS attacks, count(DISTINCT e.ip) AS ips "
+        "FROM events e JOIN ips i USING (ip) "
+        "WHERE e.kind = 'attack' AND e.ts >= ? AND e.ts < ? AND i.lat IS NOT NULL "
+        "GROUP BY i.lat, i.lon", (since, until)).fetchall()
+
+
 def top_asns(conn, since, until, limit=15):
     return conn.execute(
         "SELECT i.asn, max(i.as_org) AS org, max(i.country) AS country, "
@@ -156,7 +166,8 @@ def attackers(conn, since, until, country=None, asn=None, kind=None, prefix=None
     total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
     rows = conn.execute(
         f"SELECT a.ip, a.n, a.first, a.last, i.country, i.city, i.region, i.asn, i.as_org, "
-        f"c.score, c.whitelisted, c.domain, c.isp, coalesce(l.n, 0) AS logins, "
+        f"c.score, c.whitelisted, c.domain, c.isp, c.total_reports, c.distinct_users, c.last_reported, "
+        f"coalesce(l.n, 0) AS logins, "
         f"coalesce(b.n, 0) AS blocks, coalesce(b.forever, 0) AS blacklisted {base} "
         f"ORDER BY {IP_SORTS.get(sort, IP_SORTS['last'])} LIMIT ? OFFSET ?",
         [*args, limit, offset]).fetchall()

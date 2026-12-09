@@ -1,0 +1,100 @@
+"""The world map: countries colored by attacks (log scale), and a dot per
+place the attackers were located at, sized by its attacks.
+
+assets/world.json comes from tools/build-map.py (Natural Earth, Equal
+Earth projection); the dots are projected here with the same formula.
+"""
+
+import json
+import math
+from functools import lru_cache
+
+from .html import ASSETS, country_name, esc, fmt_int
+
+A1, A2, A3, A4 = 1.340264, -0.081106, 0.000893, 0.003796
+M = math.sqrt(3) / 2
+LEVELS = 6
+DOT_MIN, DOT_MAX = 1.6, 9.0
+
+
+@lru_cache(maxsize=1)
+def world():
+    try:
+        return json.loads((ASSETS / "world.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def project(w, lat, lon):
+    lam, phi = math.radians(lon), math.radians(lat)
+    theta = math.asin(M * math.sin(phi))
+    t2 = theta * theta
+    t6 = t2 * t2 * t2
+    x = lam * math.cos(theta) / (M * (A1 + 3 * A2 * t2 + t6 * (7 * A3 + 9 * A4 * t2)))
+    y = -theta * (A1 + A2 * t2 + t6 * (A3 + A4 * t2))
+    x0, y0 = w["offset"]
+    return (x - x0) * w["scale"], (y - y0) * w["scale"]
+
+
+def level(n, vmax):
+    """1..LEVELS on a log scale: a few countries have most of the attacks."""
+    if not n:
+        return 0
+    if vmax <= 1:
+        return LEVELS
+    return max(1, math.ceil(math.log(n) / math.log(vmax) * LEVELS - 1e-9))
+
+
+def plural(n, unit):
+    return f"{n:,} {unit}{'' if n == 1 else 's'}"
+
+
+def world_map(countries, places, country_url):
+    """countries: rows with country, attacks, ips; places: rows with lat,
+    lon, city, country, attacks, ips; country_url(code) -> link."""
+    w = world()
+    if w is None:
+        return '<p class="empty">No map: assets/world.json is missing.</p>'
+    by_code = {r["country"]: r for r in countries if r["country"]}
+    vmax = max((r["attacks"] for r in by_code.values()), default=0)
+
+    quiet = [d for c, d in w["countries"].items() if c not in by_code] + w["other"]
+    parts = [f'<path class="land q0" d="{"".join(quiet)}"/>']
+    for code, r in sorted(by_code.items(), key=lambda kv: kv[1]["attacks"]):
+        d = w["countries"].get(code)
+        if not d:
+            continue   # too small for the map at 1:50m: only its dot shows
+        tip = (f"{country_name(code)}\n{plural(r['attacks'], 'attack')} from "
+               f"{plural(r['ips'], 'IP')}")
+        parts.append(f'<a href="{esc(country_url(code))}" data-tip="{esc(tip)}" '
+                     f'aria-label="{esc(country_name(code))}">'
+                     f'<path class="land q{level(r["attacks"], vmax)}" d="{d}"/></a>')
+
+    pmax = max((p["attacks"] for p in places), default=0)
+    dots = []
+    for p in sorted(places, key=lambda p: -p["attacks"]):
+        x, y = project(w, p["lat"], p["lon"])
+        r = DOT_MIN + (DOT_MAX - DOT_MIN) * math.sqrt(p["attacks"] / pmax) if pmax else DOT_MIN
+        where = ", ".join(x for x in (p["city"], country_name(p["country"])) if x)
+        tip = f"{where}\n{plural(p['attacks'], 'attack')} from {plural(p['ips'], 'IP')}"
+        dots.append(f'<circle class="place" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" '
+                    f'data-tip="{esc(tip)}"/>')
+
+    ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(LEVELS + 1))
+    legend = (f'<div class="maplegend"><div class="ramp"><span>0</span>{ramp}'
+              f'<span>{fmt_int(vmax)} attacks</span><span class="muted">(log scale)</span></div>'
+              f'<span class="dotkey"><svg viewBox="0 0 20 20" aria-hidden="true">'
+              f'<circle class="place" cx="10" cy="10" r="5"/></svg>'
+              f'a place attackers were located at, sized by its attacks</span></div>')
+
+    rows = "".join(
+        f'<tr><td>{esc(", ".join(x for x in (p["city"], country_name(p["country"])) if x))}</td>'
+        f'<td>{fmt_int(p["attacks"])}</td><td>{fmt_int(p["ips"])}</td></tr>'
+        for p in sorted(places, key=lambda p: -p["attacks"])[:100])
+    table = ('<details class="tableview"><summary>Table: top places</summary><div class="scroll">'
+             '<table class="num"><thead><tr><th>Place</th><th>Attacks</th><th>IPs</th></tr></thead>'
+             f'<tbody>{rows}</tbody></table></div></details>') if places else ""
+
+    return (f'<figure class="map"><svg viewBox="0 0 {w["width"]} {w["height"]}" role="img" '
+            f'aria-label="World map of the attacks by country and place">'
+            f'{"".join(parts)}<g class="places">{"".join(dots)}</g></svg></figure>{legend}{table}')

@@ -9,6 +9,7 @@ import time
 from functools import lru_cache
 
 from . import queries
+from .geomap import world_map
 from .html import (ASSETS, Flags, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
                    fmt_int, heatmap, ip_url, local, score_badge, share_bar, status_badges,
                    time_cell, url)
@@ -186,6 +187,7 @@ def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""
 <footer>
   IP geolocation by <a href="https://db-ip.com">DB-IP</a> (CC BY 4.0) ·
   flags from <a href="https://github.com/lipis/flag-icons">flag-icons</a> (MIT) ·
+  map from <a href="https://www.naturalearthdata.com">Natural Earth</a> ·
   abuse data from <a href="https://www.abuseipdb.com">AbuseIPDB</a> ·
   times in {esc(time.strftime("%Z"))}
 </footer>
@@ -233,6 +235,14 @@ def attacks_chart(conn, w, ip=None, zoom=None):
     return bar_chart(buckets, ATTACK_SERIES, "attack", f"Attacks per {per}, {w.label}", zoom)
 
 
+def map_card(conn, w, countries):
+    body = world_map(countries, queries.places(conn, w.since, w.until),
+                     lambda code: url("/ips", country=code, **w.qs))
+    return card("Where from", body, wide=True,
+                sub=f"Attacks by country and by the place each IP was located at, {esc(w.label)}. "
+                    "Click a country for its attackers.")
+
+
 def quota_block(conn):
     q = queries.quota(conn)
     today_utc = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -277,6 +287,8 @@ def overview(conn, params, nonce):
                          f'{fmt_int(k["reported"])}</a>', "to AbuseIPDB"),
     ])
     parts = [f'<div class="stats hero">{stats}</div>']
+    all_countries = queries.top_countries(conn, w.since, w.until)
+    parts.append(map_card(conn, w, all_countries))
 
     parts.append(card("Attacks", attacks_chart(conn, w, zoom="/"), wide=True,
                       sub=f"sshguard attacks, {esc(w.label)}"))
@@ -285,7 +297,7 @@ def overview(conn, params, nonce):
 
     total = k["attacks"]
     rows = []
-    for r in queries.top_countries(conn, w.since, w.until, 15):
+    for r in all_countries[:15]:
         rows.append(f'<tr><td>{flags.country(r["country"], rq(country=r["country"] or "XX"))}</td>'
                     f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
                     f'<td class="bar">{share_bar(r["attacks"], total)}</td></tr>')
@@ -356,12 +368,17 @@ def attackers_table(rows, flags, blocked, w):
             f'<td class="n opt">{fmt_int(r["logins"]) if r["logins"] else ""}</td>'
             f'<td class="n">{blocks_cell(r["blocks"], r["blacklisted"])}</td>'
             f'<td class="t">{time_cell(r["last"])}</td>'
-            f'<td class="badges">{score_badge(r["score"])} {status_badges(r["ip"] in blocked, scanner)}</td></tr>')
+            f'<td class="badges">{score_badge(r["score"], r["total_reports"], r["distinct_users"], r["last_reported"], r["whitelisted"])} '
+            f'{status_badges(r["ip"] in blocked, scanner)}</td></tr>')
     return table(["IP", "Where", "Network", "Attacks", "Login tries", "Blocked", "Last attack", "Status"],
                  out, opt={2, 4}, titles={
                      4: "Failed logins and invalid users sshd logged: attempts, none got in",
                      5: "How many times sshguard blocked it (whole history); forever: blacklisted",
                      7: "AbuseIPDB score, blocked right now, research scanner"})
+
+
+def abuse_args(c):
+    return c["score"], c["total_reports"], c["distinct_users"], c["last_reported"], c["whitelisted"]
 
 
 def blocks_cell(n, forever):
@@ -383,8 +400,9 @@ def countries(conn, params, nonce):
     rows = [f'<tr><td>{flags.country(r["country"], url("/ips", country=r["country"] or "XX", **w.qs))}</td>'
             f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td>'
             f'<td class="bar">{share_bar(r["attacks"], total)}</td></tr>' for r in rows_]
-    body = card(f"Countries ({len(rows_)})", table(["Country", "IPs", "Attacks", ""], rows), wide=True,
-                sub=esc(w.label))
+    body = (f'<div class="grid">{map_card(conn, w, rows_)}</div>'
+            + card(f"Countries ({len(rows_)})", table(["Country", "IPs", "Attacks", ""], rows), wide=True,
+                   sub=esc(w.label)))
     return layout("Countries", "overview", w, body, flags, "/countries", conn=conn, nonce=nonce)
 
 
@@ -467,7 +485,7 @@ def ip_page(conn, raw, nonce):
     head = (f'<div class="iphead">{flags(g["country"], big=True)}<div><h1>{esc(ip)}</h1>'
             f'<p>{esc(country_name(g["country"]))}{" · " + esc(place) if place else ""} · '
             f'<a href="{esc(url("/ips", asn=g["asn"] or 0, range="all"))}">{esc(org)}</a></p>'
-            f'<p>{score_badge(c["score"] if c else None)} {status_badges(is_blocked, scanner)}</p></div></div>')
+            f'<p>{score_badge(*(abuse_args(c) if c else (None,)))} {status_badges(is_blocked, scanner)}</p></div></div>')
 
     summary = '<div class="stats">' + "".join([
         stat("Attacks", fmt_int(len(attacks))),
@@ -484,7 +502,7 @@ def ip_page(conn, raw, nonce):
 
     if c:
         fields = [
-            ("Confidence score", score_badge(c["score"])),
+            ("Confidence score", score_badge(*abuse_args(c))),
             ("Reports", f'{fmt_int(c["total_reports"])} from {fmt_int(c["distinct_users"])} users'),
             ("Last reported", esc((c["last_reported"] or "never")[:19].replace("T", " "))),
             ("Whitelisted", f"yes, research scanner: {esc(scanner)}" if scanner else "no"),

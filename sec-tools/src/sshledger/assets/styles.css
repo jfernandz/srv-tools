@@ -243,7 +243,7 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* --- tooltip ---------------------------------------------------------- */
 #tip {
-  position: fixed; z-index: 10; pointer-events: none; max-width: 260px;
+  position: fixed; z-index: 10; pointer-events: none; max-width: 340px;
   padding: 6px 9px; border-radius: 6px; font-size: 0.8rem; line-height: 1.35;
   background: var(--tip-bg); color: var(--tip-ink); white-space: pre-line;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
@@ -271,3 +271,22 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   .seg, .share i, .cell, .key, .dot { forced-color-adjust: none; }
 }
+
+/* --- world map -------------------------------------------------------- */
+.map { margin: 0; }
+.map svg { display: block; width: 100%; height: auto; }
+.land { stroke: var(--surface); stroke-width: 0.5; stroke-linejoin: round; }
+.land.q0 { fill: var(--q0); }
+.land.q1 { fill: var(--q1); } .land.q2 { fill: var(--q2); } .land.q3 { fill: var(--q3); }
+.land.q4 { fill: var(--q4); } .land.q5 { fill: var(--q5); } .land.q6 { fill: var(--q6); }
+.map a:hover .land, .map a:focus-visible .land { stroke: var(--ink); stroke-width: 1; }
+.map a:focus { outline: none; }
+.place {
+  fill: var(--ink); fill-opacity: 0.55;
+  stroke: var(--surface); stroke-width: 0.8;
+}
+.place:hover { fill-opacity: 1; stroke: var(--ink); }
+.maplegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; margin-top: 8px; }
+.maplegend .ramp { margin-top: 0; }
+.dotkey { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--ink-2); }
+.dotkey svg { width: 14px; height: 14px; }

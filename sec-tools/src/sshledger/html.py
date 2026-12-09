@@ -123,12 +123,29 @@ class Flags:
 
 # --- badges --------------------------------------------------------------
 
-def score_badge(score):
-    """AbuseIPDB confidence score: a status dot plus the number, never color alone."""
+SCORE_LEVELS = ((75, "crit", "high"), (25, "serious", "medium"), (1, "warn", "low"), (0, "ok", "none"))
+
+
+def score_badge(score, reports=None, users=None, last=None, whitelisted=False):
+    """AbuseIPDB confidence score: a status dot plus the number, never color
+    alone; its tooltip says what the number means."""
     if score is None:
-        return '<span class="badge muted" title="not checked in AbuseIPDB">not checked</span>'
-    level = "crit" if score >= 75 else "serious" if score >= 25 else "warn" if score > 0 else "ok"
-    return (f'<span class="score {level}" title="AbuseIPDB abuse confidence score">'
+        return ('<span class="badge muted" tabindex="0" data-tip="Not checked in AbuseIPDB yet\n'
+                'The daily run checks new attackers; when the quota runs out, the rest wait '
+                'for the next day.">not checked</span>')
+    cls, band = next((c, b) for lim, c, b in SCORE_LEVELS if score >= lim)
+    lines = [f"AbuseIPDB abuse confidence: {score}%",
+             "How sure AbuseIPDB is that this IP is abusive, from the reports of its users: "
+             "how many, how recent and how trusted the reporters are. 0%: no recent reports "
+             "(or a whitelisted scanner); 100%: reported a lot, lately."]
+    if reports is not None:
+        when = f", last on {last[:10]}" if last else ""
+        lines.append(f"Reported {reports:,} times by {users or 0:,} users{when}.")
+    if whitelisted:
+        lines.append("Whitelisted by AbuseIPDB: its score stays at 0.")
+    lines.append(f"Level here: {band}. sshledger's bands: 75–100 high, 25–74 medium, 1–24 low "
+                 "(AbuseIPDB has no official bands; its blacklist takes 25 to 100, 100 by default).")
+    return (f'<span class="score {cls}" tabindex="0" data-tip="{esc(chr(10).join(lines))}">'
             f'<i class="dot"></i>{score}%</span>')
 
 
