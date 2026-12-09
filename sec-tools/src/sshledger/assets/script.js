@@ -149,7 +149,7 @@
 // never counts as a click on a country.
 (function () {
   "use strict";
-  var MAX = 12, STEP = 1.6;
+  var MAX = 32, STEP = 1.6;
 
   function setup(fig) {
     var svg = fig.querySelector("svg");

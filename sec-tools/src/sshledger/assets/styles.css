@@ -75,7 +75,7 @@ nav.main a[aria-current], .ranges a[aria-current] {
   background: var(--q0); color: var(--ink); font-weight: 600;
 }
 .updated { margin-left: auto; color: var(--ink-2); font-size: 0.87rem; }
-main { max-width: 1240px; margin: 0 auto; padding: 12px 16px 24px; }
+main { max-width: 2200px; margin: 0 auto; padding: 12px clamp(16px, 2vw, 32px) 24px; }
 .toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; min-height: 4px; }
 .ranges {
   display: flex; gap: 2px; padding: 3px;
@@ -89,13 +89,15 @@ main { max-width: 1240px; margin: 0 auto; padding: 12px 16px 24px; }
 .zoomed { margin-right: auto; font-weight: 600; }
 .zoomed a { font-weight: 400; margin-left: 6px; }
 footer {
-  max-width: 1240px; margin: 0 auto; padding: 8px 16px 32px;
+  max-width: 2200px; margin: 0 auto; padding: 8px clamp(16px, 2vw, 32px) 32px;
   color: var(--ink-2); font-size: 0.8rem;
 }
 footer a { color: inherit; text-decoration: underline; }
 
 /* --- cards and figures ------------------------------------------------ */
-.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+/* as many columns as fit at 440px or more: 2 on a laptop, 3 at ~1440px,
+   4 on a 1920px monitor; wide cards (charts, map, lists) take the whole row */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; }
 .card {
   background: var(--surface); border: 1px solid var(--grid); border-radius: var(--radius);
   padding: 14px 16px; min-width: 0;
@@ -107,7 +109,7 @@ footer a { color: inherit; text-decoration: underline; }
 .grid .card + .card { margin-top: 0; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.stats.hero { margin-bottom: 16px; }
+.stats.hero { grid-column: 1 / -1; }
 .stats.hero .stat {
   background: var(--surface); border: 1px solid var(--grid); border-radius: var(--radius);
   padding: 12px 14px;
@@ -204,6 +206,7 @@ details.tableview .scroll { max-height: 320px; overflow: auto; margin-top: 6px; 
 
 /* --- heatmap ---------------------------------------------------------- */
 .heatmap {
+  max-width: 1100px;
   display: grid; grid-template-columns: 2.6em repeat(24, minmax(0, 1fr));
   gap: 2px; align-items: center;
 }
@@ -260,7 +263,6 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* --- phones ----------------------------------------------------------- */
 @media (max-width: 760px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
   .opt { display: none; }
   .updated { margin-left: 0; width: 100%; }
   .toolbar { justify-content: stretch; }
@@ -282,7 +284,13 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* --- world map -------------------------------------------------------- */
 .map { margin: 0; position: relative; overflow: hidden; border-radius: 6px; }
-.map svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+/* as wide as the card, but never taller than most of the window; --ar is
+   the map's width/height, so the box keeps its proportions (the zoom maths
+   rely on that) */
+.map svg {
+  display: block; margin: 0 auto; height: auto; touch-action: pan-y;
+  width: min(100%, calc(78vh * var(--ar, 2.25)));
+}
 .map svg { cursor: crosshair; }
 .map.zoomed svg { touch-action: none; }
 .map.panning svg { cursor: grabbing; }
