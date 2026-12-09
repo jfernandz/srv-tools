@@ -66,7 +66,7 @@ sshledger show --check > report.txt
 * `update-geoip` refreshes DB-IP;
 * `report` reports to AbuseIPDB.
 
-`digest` only reads it: `sshledger digest` prints yesterday's summary (`--day 2026-12-01`, `today`), `--send` sends it to Telegram.
+`digest` only reads it: `sshledger digest` prints yesterday's summary (`--day 2026-12-01`, `today`), `--send` sends it to Telegram with the day's page.
 
 `show --check` checks the IPs whose AbuseIPDB data is older than 7 days. Without write access it shows what the database has and checks nothing.
 
@@ -161,14 +161,12 @@ sudo systemctl enable --now sshledger-abuseipdb.timer
 [[digest]]
 == Daily digest
 
-`sshledger digest` sums up one local day (yesterday by default):
+`sshledger digest` sends one local day (yesterday by default) to Telegram the way the web shows it: the overview page of that day, as an HTML file you open on the phone or the desktop, with a short caption:
 
-* attacks and attacking IPs (how many new), against the daily average of the 7 days before;
-* blocks, the top countries and networks, the user names tried (`(exists)`: an account on this host) and the research scanners;
-* what was reported to AbuseIPDB, and the quota left;
-* the logins sshd accepted, per key (named from `/etc/sshledger/keys`), with an alert for a key or an origin seen for the first time ever, for a login without a key (e.g. a password), and for an origin that also attacked that day.
+* attacks and attacking IPs (how many new), against the daily average of the 7 days before, and the top 3 countries;
+* the accepted logins, and only when there are any, alerts: a key or an origin seen for the first time ever, a login without a key (e.g. a password), an origin that also attacked that day. Keys are named from `/etc/sshledger/keys`.
 
-With `--send` it goes to Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), else it is printed. `SSHLEDGER_WEB_URL` (e.g. `http://127.0.0.1:8022`, see <<web>>) adds a link to the day's pages. Sending is retried three times; it fails the unit if Telegram cannot be reached.
+Without `--send` it prints the caption; `--output FILE` also writes the page. With `--send` it goes to Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`). The page's links lead nowhere unless `SSHLEDGER_WEB_URL` (e.g. `http://127.0.0.1:8022`, see <<web>>) says where the web pages are. Sending is retried three times; it fails the unit if Telegram cannot be reached.
 
 `sshledger-digest.service` runs `sshledger import` and `sshledger digest --send` as `sshledger`, with the env file `/etc/default/sshledger-digest.env` (mode 0600). `sshledger-digest.timer` starts it every day at 08:00.
 

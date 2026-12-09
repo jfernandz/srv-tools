@@ -63,12 +63,14 @@ def parse_args(argv):
                    f"(default {abuseipdb.REPORT_DAYS}, or ABUSEIPDB_REPORT_DAYS)")
 
     s = sub.add_parser("digest", parents=[common],
-                       help="the day's attacks and accepted logins, sent to Telegram with --send "
-                       "(else printed)")
+                       help="the day's overview page, sent to Telegram with --send with a short "
+                       "summary (else the summary is printed)")
     s.add_argument("--day", metavar="DATE", default="yesterday",
                    help="the local day: 2026-12-01, today or yesterday (default)")
     s.add_argument("--send", action="store_true",
                    help="send it with TELEGRAM_BOT_TOKEN to TELEGRAM_CHAT_ID")
+    s.add_argument("--output", type=Path, metavar="FILE",
+                   help="also write the day's page to FILE")
 
     s = sub.add_parser("web", parents=[common],
                        help="serve the web pages (read-only); started by sshledger-web.socket")
@@ -128,7 +130,7 @@ def main(argv=None):
         show(args, path)
         return
     if args.command == "digest":
-        sys.exit(digest.run(db.connect(path), args.day, args.send))
+        sys.exit(digest.run(db.connect(path), args.day, args.send, args.output))
     if args.command == "web":
         from . import web
         web.serve(path, args.listen, args.idle_timeout)
