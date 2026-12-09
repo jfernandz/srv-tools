@@ -138,7 +138,15 @@ def page(conn, day, web_url=None):
         return doc.replace("<head>\n", f'<head>\n<base href="{html.escape(web_url.rstrip("/") + "/")}">\n', 1)
     doc = re.sub(r'<nav class="main">.*?</nav>', "", doc, count=1, flags=re.S)
     doc = re.sub(r'<a class="more" href="/[^"]*">[^<]*</a>', "", doc)
-    return re.sub(r'<a\b([^>]*?)\s+href="/[^"]*"([^>]*)>(.*?)</a>', r"<span\1\2>\3</span>", doc, flags=re.S)
+    return re.sub(r'<a\b([^>]*?)\s+href="/[^"]*"([^>]*)>(.*?)</a>', unlink, doc, flags=re.S)
+
+
+def unlink(m):
+    """A link without its href: a <g> inside the map's SVG (a <span> there
+    would make the browser close the SVG and break the rest of the page),
+    a <span> elsewhere."""
+    tag = "g" if m[3].lstrip().startswith(("<path", "<circle")) else "span"
+    return f"<{tag}{m[1]}{m[2]}>{m[3]}</{tag}>"
 
 
 def plain(text):
