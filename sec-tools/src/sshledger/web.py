@@ -131,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
                 html = pages.ips(conn, params, nonce)
             elif path == "/countries":
                 html = pages.countries(conn, params, nonce)
+            elif path == "/users":
+                html = pages.users(conn, params, nonce)
             elif path == "/reports":
                 html = pages.reports(conn, params, nonce)
             elif path.startswith("/ip/"):

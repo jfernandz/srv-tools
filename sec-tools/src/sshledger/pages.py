@@ -140,7 +140,7 @@ def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""
         f'<a href="{esc(url(href, **keep))}"'
         f'{" aria-current=page" if key == active else ""}>{name}</a>'
         for key, name, href in (("overview", "Overview", "/"), ("ips", "Attackers", "/ips"),
-                                ("reports", "Reports", "/reports")))
+                                ("users", "Users", "/users"), ("reports", "Reports", "/reports")))
     toolbar = ""
     if w:
         presets = '<nav class="ranges" aria-label="Time range">' + "".join(
@@ -316,12 +316,10 @@ def overview(conn, params, nonce):
 
     rows = []
     for r in queries.top_users(conn, w.since, w.until, 15):
-        user = esc(r["user"]) if r["user"] else '<span class="muted">(empty)</span>'
-        mark = ' <span class="badge warn" title="an account that exists here"><i class="dot"></i>exists</span>' \
-            if r["valid"] else ""
-        rows.append(f'<tr><td><code>{user}</code>{mark}</td><td class="n">{fmt_int(r["n"])}</td>'
+        rows.append(f'<tr><td>{user_cell(r["user"], r["valid"], w.qs)}</td><td class="n">{fmt_int(r["n"])}</td>'
                     f'<td class="n">{fmt_int(r["ips"])}</td></tr>')
     parts.append(card("User names tried", table(["User", "Attempts", "IPs"], rows),
+                      f'<a class="more" href="{esc(url("/users", **w.qs))}">all</a>',
                       sub="From the sshd log: invalid users and failed logins of existing accounts"))
 
     rows = []
@@ -382,6 +380,16 @@ def abuse_args(c):
     return c["score"], c["total_reports"], c["distinct_users"], c["last_reported"], c["whitelisted"]
 
 
+def user_cell(user, valid, keep):
+    """A user name tried, linking to the attackers that tried it."""
+    mark = (' <span class="badge warn" title="an account that exists here"><i class="dot"></i>exists</span>'
+            if valid else "")
+    if not user:
+        return f'<code class="muted">(empty)</code>{mark}'
+    return (f'<a href="{esc(url("/ips", user=user, **keep))}" title="the attackers that tried it">'
+            f'<code>{esc(user)}</code></a>{mark}')
+
+
 def blocks_cell(n, forever, link=None):
     def a(text, key, title, cls=""):
         cls = f' class="{cls}"' if cls else ""
@@ -425,6 +433,7 @@ SORTS = {"last": "Last attack", "first": "First attack", "attacks": "Attacks",
 OLD_KINDS = {"scanner": ("scanner", "only"), "attacker": ("scanner", "no"), "blocked": ("blocks", "now"),
              "neverblocked": ("blocks", "never"), "unchecked": ("score", "unchecked")}
 SCANNER_RE = r"[\w .,&()'/+-]{1,120}"
+USER_RE = r"[^\x00-\x1f\x7f]{1,100}"
 
 
 def ips(conn, params, nonce):
@@ -435,6 +444,7 @@ def ips(conn, params, nonce):
     f = {"blocks": params.get("blocks", "|".join(k for k in BLOCKS if k)),
          "score": params.get("score", "|".join(k for k in SCORES if k)),
          "scanner": params.get("scanner", SCANNER_RE)}
+    f["user"] = params.get("user", USER_RE)
     old = params.get("kind", "|".join(OLD_KINDS))
     if old:
         f[OLD_KINDS[old][0]] = OLD_KINDS[old][1]
@@ -463,6 +473,9 @@ def ips(conn, params, nonce):
                f'<label>Blocked <select name="blocks">{opts(BLOCKS, f["blocks"])}</select></label>'
                f'<label>Score <select name="score">{opts(SCORES, f["score"])}</select></label>'
                f'<label>Research scanners <select name="scanner">{opts(scanners, f["scanner"])}</select></label>'
+               f'<label>User tried <input name="user" value="{esc(f["user"] or "")}" size="12" '
+               f'autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" '
+               f'title="the exact user name"></label>'
                f'<label>IP starts with <input name="q" value="{esc(prefix or "")}" size="14" '
                f'inputmode="text" autocomplete="off" pattern="[0-9A-Fa-f:.]{{1,45}}"></label>'
                f'<label>Sort by <select name="sort">{opts(SORTS, sort)}</select></label>'
@@ -479,6 +492,8 @@ def ips(conn, params, nonce):
         chips.append((esc(f"Score: {SCORES[f['score']]}"), "score"))
     if f["scanner"]:
         chips.append((esc(f"Scanners: {scanners[f['scanner']]}"), "scanner"))
+    if f["user"]:
+        chips.append((f'tried user <code>{esc(f["user"])}</code>', "user"))
     if prefix:
         chips.append((f"IP {esc(prefix)}…", "q"))
     chips_html = "".join(f'<span class="chip">{text} <a href="{esc(link(**{key: None}))}" '
@@ -567,10 +582,8 @@ def ip_page(conn, raw, nonce):
 
     rows = []
     for u in d["users"]:
-        user = esc(u["user"]) if u["user"] else '<span class="muted">(empty)</span>'
-        mark = ' <span class="badge warn"><i class="dot"></i>exists</span>' if u["valid"] else ""
-        rows.append(f'<tr><td><code>{user}</code>{mark}</td><td class="n">{fmt_int(u["n"])}</td>'
-                    f'<td class="t">{time_cell(u["last"])}</td></tr>')
+        rows.append(f'<tr><td>{user_cell(u["user"], u["valid"], {"range": "all"})}</td>'
+                    f'<td class="n">{fmt_int(u["n"])}</td><td class="t">{time_cell(u["last"])}</td></tr>')
     parts.append(card("User names tried", table(["User", "Attempts", "Last"], rows)))
 
     rows = []
@@ -590,6 +603,38 @@ def ip_page(conn, raw, nonce):
 
     body = head + f'<div class="grid">{"".join(parts)}</div>'
     return layout(ip, "ips", None, body, flags, "/ip", conn=conn, nonce=nonce)
+
+
+# --- /users ------------------------------------------------------------
+
+def users(conn, params, nonce):
+    w = params.window(conn)
+    q = params.get("q", r"[^\x00-\x1f\x7f]{1,64}")
+    valid = params.get("valid", "1")
+    page = params.page()
+    rows_, total = queries.users(conn, w.since, w.until, q, valid, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    keep = {"q": q, "valid": valid, **w.qs}
+    rows = [f'<tr><td>{user_cell(r["user"], r["valid"], w.qs)}</td><td class="n">{fmt_int(r["n"])}</td>'
+            f'<td class="n">{fmt_int(r["ips"])}</td><td class="t opt">{time_cell(r["first"])}</td>'
+            f'<td class="t">{time_cell(r["last"])}</td></tr>' for r in rows_]
+    hidden = "".join(f'<input type="hidden" name="{k}" value="{esc(v)}">' for k, v in w.qs.items())
+    form = (f'<form class="filters" method="get" action="/users">{hidden}'
+            f'<label>Name contains <input name="q" value="{esc(q or "")}" size="16" autocomplete="off" '
+            f'autocapitalize="off" spellcheck="false" maxlength="64"></label>'
+            f'<label><input type="checkbox" name="valid" value="1"{" checked" if valid else ""}> '
+            f'only accounts that exist here</label><button>Apply</button></form>')
+    pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+    pager = ""
+    if pages > 1:
+        prev = f'<a href="{esc(url("/users", **keep, page=page - 1))}">← previous</a>' if page > 1 else ""
+        nxt = f'<a href="{esc(url("/users", **keep, page=page + 1))}">next →</a>' if page < pages else ""
+        pager = f'<nav class="pager">{prev}<span>page {page} of {pages}</span>{nxt}</nav>'
+    body = card(f"User names tried ({fmt_int(total)})",
+                form + table(["User", "Attempts", "IPs", "First", "Last"], rows, opt={3}) + pager, wide=True,
+                sub=f"Failed logins and invalid users in the sshd log, {esc(w.label)}; none got in. "
+                    "Click a name for the attackers that tried it.")
+    return layout("Users", "users", w, body, Flags(), "/users",
+                  {"q": q, "valid": valid}, conn=conn, nonce=nonce)
 
 
 # --- /reports ------------------------------------------------------------

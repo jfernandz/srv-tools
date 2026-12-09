@@ -102,6 +102,29 @@ def top_asns(conn, since, until, limit=15):
         "GROUP BY i.asn ORDER BY attacks DESC LIMIT ?", (since, until, limit)).fetchall()
 
 
+def like(text):
+    """A LIKE pattern matching text anywhere, with its wildcards escaped (ESCAPE '\\')."""
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def users(conn, since, until, q=None, valid=None, limit=100, offset=0):
+    """User names tried in the window: (rows, total count). q: part of the
+    name; valid: only accounts that exist here."""
+    where, args = ["ts >= ?", "ts < ?"], [since, until]
+    if q:
+        where.append("user LIKE ? ESCAPE '\\'")
+        args.append(like(q))
+    cond = " AND ".join(where)
+    having = " HAVING max(valid) = 1" if valid else ""
+    total = conn.execute(f"SELECT count(*) FROM (SELECT user FROM logins WHERE {cond} GROUP BY user{having})",
+                         args).fetchone()[0]
+    rows = conn.execute(
+        "SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips, "
+        f"min(ts) AS first, max(ts) AS last FROM logins WHERE {cond} GROUP BY user{having} "
+        "ORDER BY n DESC, user LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
+    return rows, total
+
+
 def top_users(conn, since, until, limit=15):
     return conn.execute(
         "SELECT user, max(valid) AS valid, count(*) AS n, count(DISTINCT ip) AS ips "
@@ -143,7 +166,7 @@ BLOCK_FILTERS = {
 
 def attackers(conn, since, until, country=None, asn=None, prefix=None,
               sort="last", limit=100, offset=0, blocked=None,
-              blocks=None, score=None, scanner=None):
+              blocks=None, score=None, scanner=None, user=None):
     """Attacking IPs with their figures; (rows, total count). blocks: now
     (blocked now: the set `blocked`), ever, forever, never; score: a key of
     SCORE_BANDS; scanner: only, no, or a scanner's name."""
@@ -159,6 +182,9 @@ def attackers(conn, since, until, country=None, asn=None, prefix=None,
         args.append(prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
     if score:
         where.append(SCORE_BANDS[score])
+    if user is not None:
+        where.append("a.ip IN (SELECT ip FROM logins WHERE user = ? AND ts >= ? AND ts < ?)")
+        args.extend([user, since, until])
     if scanner == "only":
         where.append("c.whitelisted = 1")
     elif scanner == "no":
