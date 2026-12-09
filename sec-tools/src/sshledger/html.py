@@ -289,36 +289,64 @@ def bar_chart(buckets, series, unit, label, zoom=None):
 
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 HEAT_LEVELS = 6
 
 
 def heatmap(counts, unit="attack"):
-    """Weekday x hour grid of counts {(weekday, hour): n}, sequential ramp."""
+    """Weekday x hour grid of counts {(weekday, hour): n}, sequential ramp,
+    with the totals of each hour (bars on top) and each weekday (bars on the
+    right)."""
     vmax = max(counts.values(), default=0)
+    by_hour = [sum(counts.get((w, h), 0) for w in range(7)) for h in range(24)]
+    by_day = [sum(counts.get((w, h), 0) for h in range(24)) for w in range(7)]
+    total = sum(by_day)
+    hmax, dmax = max(by_hour) or 1, max(by_day) or 1
 
     def level(n):
         if not n:
             return 0
         return max(1, math.ceil(n / vmax * HEAT_LEVELS))
 
-    cells = ['<span class="hh"></span>'] + [
+    def share(n):
+        return f" ({n / total * 100:.1f}%)" if total else ""
+
+    def plural(n):
+        return f"{n:,} {unit}{'' if n == 1 else 's'}"
+
+    cells = ['<span class="hcorner"></span>']
+    for h, n in enumerate(by_hour):
+        tip = f"{plural(n)}{share(n)}\n{h:02d}:00–{h:02d}:59, every day"
+        cells.append(f'<span class="hbar" tabindex="0" data-tip="{esc(tip)}">'
+                     f'<i style="height:{n / hmax * 100:.1f}%"></i></span>')
+    cells.append('<span class="hcorner"></span>')
+    cells += ['<span class="hh"></span>'] + [
         f'<span class="hh">{h:02d}</span>' if h % 3 == 0 else '<span class="hh"></span>'
-        for h in range(24)]
+        for h in range(24)] + ['<span class="hh dtitle">per day</span>']
     for w, name in enumerate(WEEKDAYS):
         cells.append(f'<span class="wd">{name}</span>')
         for h in range(24):
             n = counts.get((w, h), 0)
-            tip = f"{n:,} {unit}{'' if n == 1 else 's'}\n{name} {h:02d}:00–{h:02d}:59"
+            tip = f"{plural(n)}\n{name} {h:02d}:00–{h:02d}:59"
             cells.append(f'<i class="cell q{level(n)}" tabindex="0" data-tip="{esc(tip)}"></i>')
+        n = by_day[w]
+        tip = f"{plural(n)}{share(n)}\n{WEEKDAY_NAMES[w]}s, all hours"
+        cells.append(f'<span class="dbar" tabindex="0" data-tip="{esc(tip)}">'
+                     f'<i style="width:{n / dmax * 100:.1f}%"></i><b>{compact(n)}</b></span>')
     ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(HEAT_LEVELS + 1))
     rows = "".join(
-        f"<tr><th>{name}</th>" + "".join(f"<td>{counts.get((w, h), 0) or ''}</td>" for h in range(24)) + "</tr>"
+        f"<tr><th>{name}</th>" + "".join(f"<td>{counts.get((w, h), 0) or ''}</td>" for h in range(24))
+        + f"<td><b>{fmt_int(by_day[w])}</b></td></tr>"
         for w, name in enumerate(WEEKDAYS))
+    rows += ("<tr><th>Total</th>" + "".join(f"<td><b>{fmt_int(n)}</b></td>" for n in by_hour)
+             + f"<td><b>{fmt_int(total)}</b></td></tr>")
     table = ('<details class="tableview"><summary>Table</summary><div class="scroll"><table class="num heat">'
              "<thead><tr><th></th>" + "".join(f"<th>{h:02d}</th>" for h in range(24)) +
-             f"</tr></thead><tbody>{rows}</tbody></table></div></details>")
-    return (f'<div class="heatmap" role="img" aria-label="{unit}s by weekday and hour, local time">'
-            f'{"".join(cells)}</div><div class="ramp"><span>0</span>{ramp}<span>{fmt_int(vmax)}</span></div>'
+             f"<th>Total</th></tr></thead><tbody>{rows}</tbody></table></div></details>")
+    return (f'<div class="heatmap" role="img" aria-label="{unit}s by weekday and hour, local time, '
+            f'with the totals per hour and per weekday">'
+            f'{"".join(cells)}</div><div class="ramp"><span>0</span>{ramp}<span>{fmt_int(vmax)}</span>'
+            f'<span class="muted">per hour of a weekday; bars: totals per hour and per weekday</span></div>'
             f"{table}")
 
 

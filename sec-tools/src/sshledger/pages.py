@@ -295,7 +295,7 @@ def overview(conn, params, nonce):
 
     parts.append(card("Attacks", attacks_chart(conn, w, zoom="/"), wide=True,
                       sub=f"sshguard attacks, {esc(w.label)}"))
-    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, w.since, w.until)), half=True,
+    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, w.since, w.until)), wide=True,
                       sub="Attacks by weekday and hour (local time)"))
 
     total = k["attacks"]

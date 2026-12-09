@@ -207,23 +207,32 @@ details.tableview summary { cursor: pointer; color: var(--ink-2); }
 details.tableview .scroll { max-height: 320px; overflow: auto; margin-top: 6px; }
 
 /* --- heatmap ---------------------------------------------------------- */
+/* weekday labels | 24 hours | totals per weekday; first row: totals per hour */
 .heatmap {
-  max-width: 1100px; margin: 0 auto;
-  display: grid; grid-template-columns: 2.6em repeat(24, minmax(0, 1fr));
+  display: grid; grid-template-columns: 2.6em repeat(24, minmax(0, 1fr)) minmax(80px, 14%);
   gap: 2px; align-items: center;
 }
+.heatmap .hbar { height: 40px; display: flex; align-items: flex-end; }
+.heatmap .hbar i { display: block; width: 100%; min-height: 1px; background: var(--q4); border-radius: 3px 3px 0 0; }
+.heatmap .dbar { display: flex; align-items: center; gap: 6px; height: 100%; padding-left: 6px;
+  font-size: 0.75rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.heatmap .dbar i { display: block; height: 60%; min-width: 1px; background: var(--q4); border-radius: 0 3px 3px 0; }
+.heatmap .dbar b { font-weight: 400; white-space: nowrap; }
+.heatmap .dtitle { padding-left: 6px; }
+.heatmap .hbar:hover i, .heatmap .hbar:focus-visible i,
+.heatmap .dbar:hover i, .heatmap .dbar:focus-visible i { background: var(--q6); }
 .heatmap .hh { font-size: 0.7rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .heatmap .wd { font-size: 0.78rem; color: var(--ink-2); }
-.cell { display: block; aspect-ratio: 1.6; min-height: 12px; border-radius: 3px; }
+.cell { display: block; aspect-ratio: 1.6; min-height: 12px; max-height: 36px; border-radius: 3px; }
 .heatmap .cell:hover, .heatmap .cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
 .q0 { background: var(--q0); } .q1 { background: var(--q1); } .q2 { background: var(--q2); }
 .q3 { background: var(--q3); } .q4 { background: var(--q4); } .q5 { background: var(--q5); }
 .q6 { background: var(--q6); }
-.heatmap + .ramp { max-width: 1100px; margin-left: auto; margin-right: auto; }
 .ramp { display: flex; align-items: center; gap: 2px; margin-top: 8px; font-size: 0.75rem; color: var(--ink-2); }
 .ramp .cell { width: 18px; min-height: 10px; aspect-ratio: auto; height: 10px; }
 .ramp span:first-child { margin-right: 4px; }
 .ramp span:last-child { margin-left: 4px; }
+.ramp span.muted { margin-left: 14px; }
 
 /* --- attackers list --------------------------------------------------- */
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; font-size: 0.87rem; }
@@ -276,7 +285,10 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   .stat .value { font-size: 1.3rem; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plot { height: 160px; }
-  .heatmap { grid-template-columns: 2.2em repeat(24, minmax(0, 1fr)); gap: 1px; }
+  .heatmap { grid-template-columns: 2.2em repeat(24, minmax(0, 1fr)) 2.6em; gap: 1px; }
+  .heatmap .hbar { height: 28px; }
+  .heatmap .dbar { padding-left: 3px; }
+  .heatmap .dbar i, .heatmap .dtitle, .ramp span.muted { display: none; }
   .heatmap .hh { font-size: 0.6rem; }
   .cell { aspect-ratio: 0.8; min-height: 8px; border-radius: 2px; }
   td.bar { width: 25%; }
