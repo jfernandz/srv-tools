@@ -127,13 +127,18 @@ def caption(conn, day):
 
 
 def page(conn, day, web_url=None):
-    """The overview of the day, as the web serves it. Its links lead to
-    web_url (the pages through the SSH forward) when given."""
+    """The overview of the day as a snapshot: no range controls. Its links
+    lead to web_url (the pages through the SSH forward) when given; without
+    it they would lead nowhere, so they become plain text and the menu and
+    the "all" links go."""
     d = day.isoformat()
-    doc = pages.overview(conn, pages.Params({"from": [d], "to": [d]}), secrets.token_urlsafe(16))
+    doc = pages.overview(conn, pages.Params({"from": [d], "to": [d]}), secrets.token_urlsafe(16),
+                         static=True)
     if web_url:
-        doc = doc.replace("<head>\n", f'<head>\n<base href="{html.escape(web_url.rstrip("/") + "/")}">\n', 1)
-    return doc
+        return doc.replace("<head>\n", f'<head>\n<base href="{html.escape(web_url.rstrip("/") + "/")}">\n', 1)
+    doc = re.sub(r'<nav class="main">.*?</nav>', "", doc, count=1, flags=re.S)
+    doc = re.sub(r'<a class="more" href="/[^"]*">[^<]*</a>', "", doc)
+    return re.sub(r'<a\b([^>]*?)\s+href="/[^"]*"([^>]*)>(.*?)</a>', r"<span\1\2>\3</span>", doc, flags=re.S)
 
 
 def plain(text):

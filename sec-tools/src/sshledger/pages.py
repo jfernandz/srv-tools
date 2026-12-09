@@ -136,9 +136,10 @@ class Params:
         return int(self.get("page", r"[1-9]\d{0,4}", "1"))
 
 
-def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""):
+def layout(title, active, w, body, flags, path, params=None, conn=None, nonce="", static=False):
     """The page around body. w: its Window (None: no time range); params:
-    the page's other URL parameters, kept when the range changes."""
+    the page's other URL parameters, kept when the range changes. static:
+    a snapshot saved as a file (the digest): no range controls."""
     params = {k: v for k, v in (params or {}).items() if v not in (None, "")}
     keep = w.qs if w else {}
     nav = "".join(
@@ -163,11 +164,15 @@ def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""
             zoomed = (f'<span class="zoomed">{esc(w.label)} '
                       f'<a href="{esc(url(path, **params))}">reset</a></span>')
         toolbar = f'<div class="toolbar">{zoomed}{presets}{dates}</div>'
+        if static:
+            toolbar = f'<div class="toolbar"><span class="zoomed">{esc(w.label)}</span></div>'
     updated = ""
     if conn is not None:
         last = queries.last_import(conn)
         updated = (f'<span class="updated" title="{esc(local(last, seconds=True))}">'
                    f'updated {esc(ago(last, seconds=True))}</span>') if last else ""
+    if static:
+        updated = f'<span class="updated">snapshot of {esc(local(time.time(), seconds=True))}</span>'
     host = esc(socket.gethostname())
     return f"""<!doctype html>
 <html lang="en">
@@ -294,7 +299,7 @@ def when_card(conn, w):
     return card("When", grid, wide=True, sub=sub)
 
 
-def overview(conn, params, nonce):
+def overview(conn, params, nonce, static=False):
     w = params.window(conn)
     flags = Flags()
     k = queries.overview(conn, w.since, w.until)
@@ -316,7 +321,7 @@ def overview(conn, params, nonce):
     all_countries = queries.top_countries(conn, w.since, w.until)
     parts.append(map_card(conn, w, all_countries))
 
-    parts.append(card("Attacks", attacks_chart(conn, w, zoom="/"), wide=True,
+    parts.append(card("Attacks", attacks_chart(conn, w, zoom=None if static else "/"), wide=True,
                       sub=f"sshguard attacks, {esc(w.label)}"))
     parts.append(when_card(conn, w))
 
@@ -362,7 +367,7 @@ def overview(conn, params, nonce):
                       extra=f'<a class="more" href="{esc(rq())}">all</a>'))
 
     body = f'<div class="grid">{"".join(parts)}</div>'
-    return layout("Overview", "overview", w, body, flags, "/", conn=conn, nonce=nonce)
+    return layout("Overview", "overview", w, body, flags, "/", conn=conn, nonce=nonce, static=static)
 
 
 def table(headers, rows, opt=(), cls="", titles=None):
