@@ -199,9 +199,12 @@ def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""
 """
 
 
-def card(title, body, extra="", wide=False, sub=""):
+def card(title, body, extra="", wide=False, sub="", half=False):
+    """wide: the whole row; half: two columns of the grid (the whole row
+    when it has two or fewer)."""
     sub = f'<p class="sub">{sub}</p>' if sub else ""
-    return (f'<section class="card{" wide" if wide else ""}"><header><h2>{esc(title)}</h2>{extra}</header>'
+    cls = " wide" if wide else " half" if half else ""
+    return (f'<section class="card{cls}"><header><h2>{esc(title)}</h2>{extra}</header>'
             f"{sub}{body}</section>")
 
 
@@ -292,7 +295,7 @@ def overview(conn, params, nonce):
 
     parts.append(card("Attacks", attacks_chart(conn, w, zoom="/"), wide=True,
                       sub=f"sshguard attacks, {esc(w.label)}"))
-    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, w.since, w.until)), wide=True,
+    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, w.since, w.until)), half=True,
                       sub="Attacks by weekday and hour (local time)"))
 
     total = k["attacks"]
@@ -332,9 +335,9 @@ def overview(conn, params, nonce):
 
     blocked = blocked_now(conn)
     recent, _ = queries.attackers(conn, w.since, w.until, limit=15)
+    parts.append(card("AbuseIPDB quota", quota_block(conn), half=True))
     parts.append(card("Latest attackers", attackers_table(recent, flags, blocked, rq), wide=True,
                       extra=f'<a class="more" href="{esc(rq())}">all</a>'))
-    parts.append(card("AbuseIPDB quota", quota_block(conn), wide=True))
 
     body = f'<div class="grid">{"".join(parts)}</div>'
     return layout("Overview", "overview", w, body, flags, "/", conn=conn, nonce=nonce)

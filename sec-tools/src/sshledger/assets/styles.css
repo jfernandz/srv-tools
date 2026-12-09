@@ -103,6 +103,8 @@ footer a { color: inherit; text-decoration: underline; }
   padding: 14px 16px; min-width: 0;
 }
 .card.wide { grid-column: 1 / -1; }
+/* two columns from where the grid has two (2 x 440 px + gap + padding) */
+@media (min-width: 960px) { .card.half { grid-column: span 2; } }
 .card > header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .card > header .more { margin-left: auto; font-size: 0.87rem; }
 .grid + .card, .card + .card { margin-top: 16px; }
@@ -206,7 +208,7 @@ details.tableview .scroll { max-height: 320px; overflow: auto; margin-top: 6px; 
 
 /* --- heatmap ---------------------------------------------------------- */
 .heatmap {
-  max-width: 1100px;
+  max-width: 1100px; margin: 0 auto;
   display: grid; grid-template-columns: 2.6em repeat(24, minmax(0, 1fr));
   gap: 2px; align-items: center;
 }
@@ -217,6 +219,7 @@ details.tableview .scroll { max-height: 320px; overflow: auto; margin-top: 6px; 
 .q0 { background: var(--q0); } .q1 { background: var(--q1); } .q2 { background: var(--q2); }
 .q3 { background: var(--q3); } .q4 { background: var(--q4); } .q5 { background: var(--q5); }
 .q6 { background: var(--q6); }
+.heatmap + .ramp { max-width: 1100px; margin-left: auto; margin-right: auto; }
 .ramp { display: flex; align-items: center; gap: 2px; margin-top: 8px; font-size: 0.75rem; color: var(--ink-2); }
 .ramp .cell { width: 18px; min-height: 10px; aspect-ratio: auto; height: 10px; }
 .ramp span:first-child { margin-right: 4px; }
