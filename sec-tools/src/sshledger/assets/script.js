@@ -143,7 +143,8 @@
 })();
 
 // Map zoom: changes the SVG viewBox. Buttons, Ctrl + wheel (a trackpad
-// pinch sends that too), double-click, two-finger pinch; dragging moves the
+// pinch sends that too), double-click, a box drawn with the mouse,
+// two-finger pinch; the middle button, Shift + drag or one finger move the
 // map once zoomed in. Dots and borders keep their size on screen; a drag
 // never counts as a click on a country.
 (function () {
@@ -208,41 +209,68 @@
       zoomAt(view.k * (e.shiftKey ? 1 / STEP : STEP), at(e.clientX, e.clientY));
     });
 
-    // pointers: one drags (when zoomed in), two pinch
+    // Mouse: dragging with the left button draws a box and zooms into it;
+    // the middle button, or Shift + left, moves the map once zoomed in.
+    // Touch: one finger moves the map once zoomed in, two pinch.
     var pts = {}, start = null, moved = false;
+    var box = document.createElement("div");
+    box.className = "mapbox";
+    box.hidden = true;
+    fig.appendChild(box);
     function list() { return Object.keys(pts).map(function (k) { return pts[k]; }); }
-    function snapshot() {
+    function snapshot(mode) {
       var l = list();
       if (l.length === 2) {
         var mx = (l[0].x + l[1].x) / 2, my = (l[0].y + l[1].y) / 2;
-        start = { pinch: true, d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1,
+        start = { mode: "pinch", d: Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1,
                   k: view.k, p: at(mx, my) };
       } else if (l.length === 1) {
-        start = { pinch: false, cx: l[0].x, cy: l[0].y, x: view.x, y: view.y };
+        start = { mode: mode || "pan", cx: l[0].x, cy: l[0].y, x: view.x, y: view.y };
       } else {
         start = null;
       }
     }
+    // keep the middle button from starting the browser's autoscroll
+    svg.addEventListener("mousedown", function (e) { if (e.button === 1) e.preventDefault(); });
     svg.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0) return;
+      var mouse = e.pointerType === "mouse";
+      if (mouse && e.button !== 0 && e.button !== 1) return;
+      if (!mouse && e.button !== 0) return;
       pts[e.pointerId] = { x: e.clientX, y: e.clientY };
       moved = false;
-      snapshot();
+      snapshot(mouse && e.button === 0 && !e.shiftKey ? "box" : "pan");
     });
+    function showBox(x0, y0, x1, y1) {
+      var f = fig.getBoundingClientRect(), r = svg.getBoundingClientRect();
+      var l = Math.max(r.left, Math.min(x0, x1)), t = Math.max(r.top, Math.min(y0, y1));
+      var rr = Math.min(r.right, Math.max(x0, x1)), b = Math.min(r.bottom, Math.max(y0, y1));
+      box.style.left = (l - f.left) + "px";
+      box.style.top = (t - f.top) + "px";
+      box.style.width = Math.max(0, rr - l) + "px";
+      box.style.height = Math.max(0, b - t) + "px";
+      box.hidden = false;
+    }
     svg.addEventListener("pointermove", function (e) {
       if (!pts[e.pointerId] || !start) return;
       pts[e.pointerId] = { x: e.clientX, y: e.clientY };
       var l = list();
-      if (start.pinch && l.length === 2) {
+      if (start.mode === "pinch" && l.length === 2) {
         var d = Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y);
         var p = start.p, r = svg.getBoundingClientRect();
         p.fx = ((l[0].x + l[1].x) / 2 - r.left) / r.width;
         p.fy = ((l[0].y + l[1].y) / 2 - r.top) / r.height;
         zoomAt(start.k * d / start.d, p);
         moved = true;
-      } else if (!start.pinch && view.k > 1.001) {
-        var dx = e.clientX - start.cx, dy = e.clientY - start.cy;
-        if (!moved && Math.hypot(dx, dy) < 4) return;
+        return;
+      }
+      if (start.mode === "pinch") return;
+      var dx = e.clientX - start.cx, dy = e.clientY - start.cy;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (start.mode === "box") {
+        if (!moved) svg.setPointerCapture(e.pointerId);
+        moved = true;
+        showBox(start.cx, start.cy, e.clientX, e.clientY);
+      } else if (view.k > 1.001) {
         if (!moved) svg.setPointerCapture(e.pointerId);
         moved = true;
         fig.classList.add("panning");
@@ -252,8 +280,23 @@
         apply();
       }
     });
+    // zoom so the box drawn between two client points fills the map
+    function zoomToBox(x0, y0, x1, y1) {
+      if (Math.abs(x1 - x0) < 12 && Math.abs(y1 - y0) < 12) return;   // too small: a slip
+      var a = at(Math.min(x0, x1), Math.min(y0, y1)), b = at(Math.max(x0, x1), Math.max(y0, y1));
+      var bw = Math.max(b.x - a.x, 1e-6), bh = Math.max(b.y - a.y, 1e-6);
+      var k = Math.max(1, Math.min(MAX, Math.min(W / bw, H / bh)));
+      view.k = k;
+      view.x = (a.x + b.x) / 2 - W / k / 2;
+      view.y = (a.y + b.y) / 2 - H / k / 2;
+      apply();
+    }
     function up(e) {
       if (!pts[e.pointerId]) return;
+      if (start && start.mode === "box" && moved && e.type === "pointerup") {
+        zoomToBox(start.cx, start.cy, e.clientX, e.clientY);
+      }
+      box.hidden = true;
       delete pts[e.pointerId];
       fig.classList.remove("panning");
       snapshot();

@@ -283,8 +283,14 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 /* --- world map -------------------------------------------------------- */
 .map { margin: 0; position: relative; overflow: hidden; border-radius: 6px; }
 .map svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
-.map.zoomed svg { touch-action: none; cursor: grab; }
+.map svg { cursor: crosshair; }
+.map.zoomed svg { touch-action: none; }
 .map.panning svg { cursor: grabbing; }
+.mapbox {
+  position: absolute; pointer-events: none;
+  background: color-mix(in srgb, var(--s1) 14%, transparent);
+  border: 1px solid var(--s1); border-radius: 2px;
+}
 .land { stroke: var(--surface); stroke-width: 0.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .land.q0 { fill: var(--q0); }
 .land.q1 { fill: var(--q1); } .land.q2 { fill: var(--q2); } .land.q3 { fill: var(--q3); }

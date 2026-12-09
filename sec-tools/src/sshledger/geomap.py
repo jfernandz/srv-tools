@@ -100,8 +100,8 @@ def world_map(countries, places, country_url):
                 '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>'
                 '<button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>'
                 '<button type="button" data-zoom="reset" aria-label="Whole world" title="Whole world">⟲</button>'
-                '</div><p class="maphint" hidden>Ctrl + wheel, pinch or double-click to zoom; '
-                'drag to move once zoomed in</p>')
+                '</div><p class="maphint" hidden>Drag a box, Ctrl + wheel or double-click to zoom; '
+                'middle button or Shift + drag to move</p>')
     return (f'<figure class="map"><svg viewBox="0 0 {w["width"]} {w["height"]}" role="img" '
             f'aria-label="World map of the attacks by country and place">'
             f'{"".join(parts)}<g class="places">{"".join(dots)}</g></svg>{controls}</figure>'
