@@ -321,13 +321,13 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 /* as wide as the card, but never taller than most of the window; --ar is
    the map's width/height, so the box keeps its proportions (the zoom maths
    rely on that) */
-.map svg {
+.map > svg {
   display: block; margin: 0 auto; height: auto; touch-action: pan-y;
   width: min(100%, calc(78vh * var(--ar, 2.25)));
 }
-.map svg { cursor: crosshair; }
-.map.zoomed svg { touch-action: none; }
-.map.panning svg { cursor: grabbing; }
+.map > svg { cursor: crosshair; }
+.map.zoomed > svg { touch-action: none; }
+.map.panning > svg { cursor: grabbing; }
 .mapbox {
   position: absolute; pointer-events: none;
   background: color-mix(in srgb, var(--s1) 14%, transparent);
@@ -355,16 +355,14 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .mapctl .exit, .map.full .mapctl .enter { display: none; }
 .map.full .mapctl .exit { display: inline; }
-/* full screen: the map over everything, as big as the screen allows with
+/* (the map's rules say .map > svg: the buttons' icons are svgs too)
+   full screen: the map over everything, as big as the screen allows with
    its proportions kept (the zoom maths rely on them); turn the phone */
 .map.full {
   position: fixed; inset: 0; z-index: 50; border-radius: 0; background: var(--page);
   display: flex; align-items: center; justify-content: center;
 }
-.map.full svg { width: min(100vw, calc(100dvh * var(--ar, 2.25))); touch-action: none; }
-/* plain offsets: where max()/env() are not understood the declaration is
-   dropped at computed time, and an absolute child of a centering flex box
-   then lands in its middle */
+.map.full > svg { width: min(100vw, calc(100dvh * var(--ar, 2.25))); touch-action: none; }
 .map.full .mapctl { top: 8px; left: 8px; }
 html.mapfull { overflow: hidden; }
 .map a:focus { outline: none; }
