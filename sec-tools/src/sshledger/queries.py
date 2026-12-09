@@ -65,12 +65,14 @@ def attacks_per_day(conn, since, until, ip=None, hourly=False):
     return {parse(d): (a, s) for d, a, s in rows}
 
 
-def attacks_by_hour(conn, since, until):
-    """{(weekday 0=Monday, hour): attacks}."""
+def attacks_by_hour(conn, since, until, by_date=False):
+    """{(weekday 0=Monday, hour): attacks}; by_date: {(date, hour): attacks}."""
+    row = DAY_SQL if by_date else "strftime('%w', ts / 1000000, 'unixepoch', 'localtime')"
     rows = conn.execute(
-        "SELECT strftime('%w', ts / 1000000, 'unixepoch', 'localtime'), "
-        "strftime('%H', ts / 1000000, 'unixepoch', 'localtime'), count(*) "
+        f"SELECT {row}, strftime('%H', ts / 1000000, 'unixepoch', 'localtime'), count(*) "
         "FROM events WHERE kind = 'attack' AND ts >= ? AND ts < ? GROUP BY 1, 2", (since, until))
+    if by_date:
+        return {(dt.date.fromisoformat(d), int(h)): n for d, h, n in rows}
     return {((int(w) + 6) % 7, int(h)): n for w, h, n in rows}
 
 

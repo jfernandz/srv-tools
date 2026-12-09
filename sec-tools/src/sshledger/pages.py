@@ -24,6 +24,7 @@ DEFAULT_RANGE = "30d"
 PAGE_SIZE = 100
 FOREVER = 2 ** 62
 HOURLY_MAX_DAYS = 3
+BY_DATE_MAX_DAYS = 14  # the heatmap's rows are the days up to this, else weekdays
 DATE_RE = r"\d{4}-\d{2}-\d{2}(T\d{2})?"
 
 ATTACK_SERIES = [("Other attackers", "s1"), ("Research scanners", "s2")]
@@ -277,6 +278,22 @@ def quota_block(conn):
 
 # --- / -------------------------------------------------------------------
 
+def when_card(conn, w):
+    """Attacks per hour of each weekday; for a short window, of each of its
+    days instead (a weekday grid of 24 hours would show two half rows)."""
+    if w.last - w.first < dt.timedelta(days=BY_DATE_MAX_DAYS):
+        # the hours still to come today are out of range too, not zeros
+        next_hour = dt.datetime.now().replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+        days = [w.first + dt.timedelta(days=i) for i in range((w.last - w.first).days + 1)]
+        grid = heatmap(queries.attacks_by_hour(conn, w.since, w.until, by_date=True),
+                       days=days, start=w.first_dt, end=min(w.end_dt, next_hour))
+        sub = "Attacks by day and hour (local time)"
+    else:
+        grid = heatmap(queries.attacks_by_hour(conn, w.since, w.until))
+        sub = "Attacks by weekday and hour (local time)"
+    return card("When", grid, wide=True, sub=sub)
+
+
 def overview(conn, params, nonce):
     w = params.window(conn)
     flags = Flags()
@@ -301,8 +318,7 @@ def overview(conn, params, nonce):
 
     parts.append(card("Attacks", attacks_chart(conn, w, zoom="/"), wide=True,
                       sub=f"sshguard attacks, {esc(w.label)}"))
-    parts.append(card("When", heatmap(queries.attacks_by_hour(conn, w.since, w.until)), wide=True,
-                      sub="Attacks by weekday and hour (local time)"))
+    parts.append(when_card(conn, w))
 
     total = k["attacks"]
     rows = []

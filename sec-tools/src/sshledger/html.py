@@ -293,15 +293,30 @@ WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturd
 HEAT_LEVELS = 6
 
 
-def heatmap(counts, unit="attack"):
-    """Weekday x hour grid of counts {(weekday, hour): n}, sequential ramp,
-    with the totals of each hour (bars on top) and each weekday (bars on the
-    right)."""
+def heatmap(counts, unit="attack", days=None, start=None, end=None):
+    """Grid of counts per row and hour, sequential ramp, with the totals of
+    each hour (bars on top) and each row (bars on the right). Rows are the
+    weekdays, counts {(weekday, hour): n}; or, with days (a list of dates),
+    those days, counts {(date, hour): n}, and the hours outside the window
+    [start, end) (datetimes) drawn as out of range."""
+    if days is None:
+        rows = [(w, name, f"{WEEKDAY_NAMES[w]}s") for w, name in enumerate(WEEKDAYS)]
+        every, row_word = "every day", "weekday"
+    else:
+        rows = [(d, d.strftime("%a %-d"), d.strftime("%a %b %-d")) for d in days]
+        every, row_word = "all days shown", "day"
+
+    def out(key, h):
+        if days is None:
+            return False
+        t = dt.datetime.combine(key, dt.time(h))
+        return t < start or t >= end
+
     vmax = max(counts.values(), default=0)
-    by_hour = [sum(counts.get((w, h), 0) for w in range(7)) for h in range(24)]
-    by_day = [sum(counts.get((w, h), 0) for h in range(24)) for w in range(7)]
-    total = sum(by_day)
-    hmax, dmax = max(by_hour) or 1, max(by_day) or 1
+    by_hour = [sum(counts.get((k, h), 0) for k, _, _ in rows) for h in range(24)]
+    by_row = [sum(counts.get((k, h), 0) for h in range(24)) for k, _, _ in rows]
+    total = sum(by_row)
+    hmax, rmax = max(by_hour) or 1, max(by_row) or 1
 
     def level(n):
         if not n:
@@ -316,37 +331,41 @@ def heatmap(counts, unit="attack"):
 
     cells = ['<span class="hcorner"></span>']
     for h, n in enumerate(by_hour):
-        tip = f"{plural(n)}{share(n)}\n{h:02d}:00–{h:02d}:59, every day"
+        tip = f"{plural(n)}{share(n)}\n{h:02d}:00–{h:02d}:59, {every}"
         cells.append(f'<span class="hbar" tabindex="0" data-tip="{esc(tip)}">'
                      f'<i style="height:{n / hmax * 100:.1f}%"></i></span>')
     cells.append('<span class="hcorner"></span>')
     cells += ['<span class="hh"></span>'] + [
         f'<span class="hh">{h:02d}</span>' if h % 3 == 0 else '<span class="hh"></span>'
-        for h in range(24)] + ['<span class="hh dtitle">per day</span>']
-    for w, name in enumerate(WEEKDAYS):
-        cells.append(f'<span class="wd">{name}</span>')
+        for h in range(24)] + [f'<span class="hh dtitle">per {row_word}</span>']
+    for (key, name, long_name), n_row in zip(rows, by_row):
+        cells.append(f'<span class="wd">{esc(name)}</span>')
         for h in range(24):
-            n = counts.get((w, h), 0)
-            tip = f"{plural(n)}\n{name} {h:02d}:00–{h:02d}:59"
+            if out(key, h):
+                cells.append('<i class="cell out"></i>')
+                continue
+            n = counts.get((key, h), 0)
+            tip = f"{plural(n)}\n{long_name if days else name} {h:02d}:00–{h:02d}:59"
             cells.append(f'<i class="cell q{level(n)}" tabindex="0" data-tip="{esc(tip)}"></i>')
-        n = by_day[w]
-        tip = f"{plural(n)}{share(n)}\n{WEEKDAY_NAMES[w]}s, all hours"
+        tip = f"{plural(n_row)}{share(n_row)}\n{long_name}, all hours"
         cells.append(f'<span class="dbar" tabindex="0" data-tip="{esc(tip)}">'
-                     f'<i style="width:{n / dmax * 100:.1f}%"></i><b>{compact(n)}</b></span>')
+                     f'<i style="width:{n_row / rmax * 100:.1f}%"></i><b>{compact(n_row)}</b></span>')
     ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(HEAT_LEVELS + 1))
-    rows = "".join(
-        f"<tr><th>{name}</th>" + "".join(f"<td>{counts.get((w, h), 0) or ''}</td>" for h in range(24))
-        + f"<td><b>{fmt_int(by_day[w])}</b></td></tr>"
-        for w, name in enumerate(WEEKDAYS))
-    rows += ("<tr><th>Total</th>" + "".join(f"<td><b>{fmt_int(n)}</b></td>" for n in by_hour)
-             + f"<td><b>{fmt_int(total)}</b></td></tr>")
+    trows = "".join(
+        f"<tr><th>{esc(long_name if days else name)}</th>"
+        + "".join(f"<td>{'' if out(key, h) else counts.get((key, h), 0) or ''}</td>" for h in range(24))
+        + f"<td><b>{fmt_int(n_row)}</b></td></tr>"
+        for (key, name, long_name), n_row in zip(rows, by_row))
+    trows += ("<tr><th>Total</th>" + "".join(f"<td><b>{fmt_int(n)}</b></td>" for n in by_hour)
+              + f"<td><b>{fmt_int(total)}</b></td></tr>")
     table = ('<details class="tableview"><summary>Table</summary><div class="scroll"><table class="num heat">'
              "<thead><tr><th></th>" + "".join(f"<th>{h:02d}</th>" for h in range(24)) +
-             f"<th>Total</th></tr></thead><tbody>{rows}</tbody></table></div></details>")
-    return (f'<div class="heatmap" role="img" aria-label="{unit}s by weekday and hour, local time, '
-            f'with the totals per hour and per weekday">'
+             f"<th>Total</th></tr></thead><tbody>{trows}</tbody></table></div></details>")
+    cls = "heatmap" if days is None else "heatmap bydate"
+    return (f'<div class="{cls}" role="img" aria-label="{unit}s by {row_word} and hour, local time, '
+            f'with the totals per hour and per {row_word}">'
             f'{"".join(cells)}</div><div class="ramp"><span>0</span>{ramp}<span>{fmt_int(vmax)}</span>'
-            f'<span class="muted">per hour of a weekday; bars: totals per hour and per weekday</span></div>'
+            f'<span class="muted">per hour of a {row_word}; bars: totals per hour and per {row_word}</span></div>'
             f"{table}")
 
 

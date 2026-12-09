@@ -232,6 +232,10 @@ details.tableview .scroll { max-height: 320px; overflow: auto; margin-top: 6px; 
 .heatmap .wd { font-size: 0.78rem; color: var(--ink-2); line-height: 1; }
 .cell { display: block; aspect-ratio: 1.6; min-height: 12px; max-height: 36px; border-radius: 3px; }
 .heatmap .cell:hover, .heatmap .cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.heatmap.bydate { grid-template-columns: 3.6em repeat(24, minmax(0, 1fr)) minmax(80px, 14%); }
+/* hours of the first and last day outside the window */
+.heatmap .cell.out { background: none; box-shadow: inset 0 0 0 1px var(--q0); }
+.heatmap .cell.out:hover { outline: none; }
 .q0 { background: var(--q0); } .q1 { background: var(--q1); } .q2 { background: var(--q2); }
 .q3 { background: var(--q3); } .q4 { background: var(--q4); } .q5 { background: var(--q5); }
 .q6 { background: var(--q6); }
@@ -293,6 +297,7 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plot { height: 160px; }
   .heatmap { grid-template-columns: 2.2em repeat(24, minmax(0, 1fr)) 2.6em; gap: 1px; }
+  .heatmap.bydate { grid-template-columns: 3em repeat(24, minmax(0, 1fr)) 2.6em; }
   .heatmap .hbar { height: 28px; }
   .heatmap .dbar { padding-left: 3px; }
   .heatmap .dbar i, .heatmap .dtitle, .ramp span.muted { display: none; }
