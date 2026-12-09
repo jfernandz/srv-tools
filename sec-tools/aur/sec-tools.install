@@ -13,12 +13,26 @@ with timers that are not enabled yet:
   3. AbuseIPDB: put the key in /etc/default/sshledger-abuseipdb.env, check a
      dry run with sudo systemctl start sshledger-abuseipdb.service, set
      ABUSEIPDB_SEND=yes, then sudo systemctl enable --now sshledger-abuseipdb.timer
+$(digest_steps 4.)
 
+MSG
+}
+
+digest_steps() {
+  cat <<MSG
+  $1 Daily Telegram digest: sshledger digest prints yesterday's; put
+     TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in /etc/default/sshledger-digest.env,
+     sudo systemctl start sshledger-digest.service sends one now, then
+     sudo systemctl enable --now sshledger-digest.timer (every day at 08:00)
 MSG
 }
 
 post_upgrade() {
   systemctl daemon-reload >/dev/null 2>&1 || true
+  # $2: the version upgraded from
+  if [ "$(vercmp "$2" 0.7.0)" -lt 0 ]; then
+    printf '\nsec-tools 0.7.0 adds a daily digest, not enabled yet:\n\n%s\n\n' "$(digest_steps -)"
+  fi
 }
 
 post_remove() {
