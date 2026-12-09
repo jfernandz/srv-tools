@@ -725,11 +725,18 @@ def logins(conn, params, nonce):
                                        rows, opt={2, 5, 6}),
                       wide=True, sub="Per address; new: its first login ever is in this period."))
 
-    rows = [f'<tr><td class="t">{esc(local(r["ts"], with_seconds=True))}</td><td><code>{esc(r["user"])}</code></td>'
+    rows = []
+    for r in queries.accepted_recent(conn, w.since, w.until):
+        when = esc(local(r["last"], with_seconds=True))
+        if r["n"] > 1:  # same hour: the second time without its date
+            when = (f'{esc(local(r["first"], with_seconds=True))} – '
+                    f'{esc(local(r["last"], with_seconds=True)[-8:])}')
+        rows.append(
+            f'<tr><td class="t">{when}</td><td class="n">{fmt_int(r["n"])}</td><td><code>{esc(r["user"])}</code></td>'
             f'<td>{key_cell(r)}</td><td><a class="ip" href="{esc(ip_url(r["ip"]))}">{esc(r["ip"])}</a></td>'
-            f'<td><span class="country">{flags(r["country"])}<span class="opt">{esc(r["city"] or "")}</span></span></td></tr>'
-            for r in queries.accepted_recent(conn, w.since, w.until)]
-    parts.append(card("Latest logins", table(["Time", "User", "Key", "IP", "Where"], rows), wide=True))
+            f'<td><span class="country">{flags(r["country"])}<span class="opt">{esc(r["city"] or "")}</span></span></td></tr>')
+    parts.append(card("Latest logins", table(["Time", "Logins", "User", "Key", "IP", "Where"], rows), wide=True,
+                      sub="Counted per hour, address and key: first and last login of each hour."))
 
     body = f'<div class="grid">{"".join(parts)}</div>'
     return layout("Logins", "logins", w, body, flags, "/logins", conn=conn, nonce=nonce)

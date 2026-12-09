@@ -5,7 +5,8 @@ accepted logins. Each source keeps the journal cursor where the last import stop
 meta table, committed together with the rows), so a run only reads what is
 new, and the history outlives the journal's rotation. The unique indexes make
 reading an entry twice harmless (e.g. when the cursor no longer exists and
-the whole journal is read again).
+the whole journal is read again). Accepted logins are counted per hour, so
+for them it is the importer that avoids reading an entry twice.
 """
 
 import ipaddress
@@ -87,14 +88,15 @@ class JournalError(Exception):
     pass
 
 
-def tail_cursor(src):
-    """Cursor of the newest entry of the source, or None."""
+def tail_entry(src):
+    """The newest entry of the source, or None."""
     last = list(journalctl([*src.args, "-n", "1"]))
-    return last[-1].get("__CURSOR") if last else None
+    return last[-1] if last else None
 
 
-def entries(src, cursor):
-    """The source's entries after cursor; all of them if the cursor is unusable."""
+def entries(src, cursor, state):
+    """The source's entries after cursor; all of them if the cursor is
+    unusable (then state["reread"] is set)."""
     args = list(src.args)
     if src.grep:
         args += ["--grep", src.grep]
@@ -105,6 +107,7 @@ def entries(src, cursor):
         if not cursor or "cursor" not in str(e).lower():
             die(f"journalctl failed: {e}")
         warn(f"{src.name}: {e}; reading the whole journal again")
+        state["reread"] = True
         yield from journalctl(args, check_rc=not src.grep)
 
 
@@ -141,19 +144,34 @@ def parse_sshd(msg, ts):
 
 
 def parse_accepted(msg, ts):
-    """Return an accepted row (ts, ip, user, method, key_type, fingerprint) or None."""
+    """Return (ts, ip, user, method, key_type, fingerprint) or None; the
+    fingerprint is "" without a key."""
     if not (m := ACCEPTED_RE.match(msg)) or not valid_ip(m[3]):
         return None
-    return (ts, m[3], m[2][:MAX_USER_LEN], m[1], m[4], m[5])
+    return (ts, m[3], m[2][:MAX_USER_LEN], m[1], m[4], m[5] or "")
 
+
+HOUR_US = 3600 * 1000000
 
 INSERTS = {
     "sshguard": "INSERT OR IGNORE INTO events (ts, kind, ip, service, danger, block_secs) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
     "sshd": "INSERT OR IGNORE INTO logins (ts, ip, user, valid) VALUES (?, ?, ?, ?)",
-    "accepted": "INSERT OR IGNORE INTO accepted "
-                "(ts, ip, user, method, key_type, fingerprint) VALUES (?, ?, ?, ?, ?, ?)",
+    "accepted": "INSERT INTO accepted (hour, ip, user, method, fingerprint, key_type, n, first, last) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT DO UPDATE SET n = n + excluded.n, "
+                "first = min(first, excluded.first), last = max(last, excluded.last)",
 }
+
+
+def per_hour(rows):
+    """Accepted logins -> accepted rows: one per hour, address, user and key."""
+    groups = {}
+    for ts, ip, user, method, key_type, fp in rows:
+        g = groups.setdefault((ts - ts % HOUR_US, ip, user, method, fp), [key_type, 0, ts, ts])
+        g[1] += 1
+        g[2], g[3] = min(g[2], ts), max(g[3], ts)
+    return [(*k, *v) for k, v in groups.items()]
 
 
 def import_source(conn, src):
@@ -161,11 +179,21 @@ def import_source(conn, src):
     key = f"journal_cursor_{src.name}"
     cursor = get_meta(conn, key)
     # with --grep the last entry printed may be far behind the end of the
-    # journal: remember the end instead (read before, so nothing is skipped)
-    tail = tail_cursor(src) if src.grep else None
+    # journal: remember the end instead (read before, so nothing is skipped),
+    # and leave what comes after it to the next run (it starts there)
+    tail = tail_entry(src) if src.grep else None
+    tail_rt = int(tail["__REALTIME_TIMESTAMP"]) if tail else None
+    # accepted logins are summed, not unique rows: when the journal is read
+    # from the start, skip the logins already counted
+    state = {"reread": cursor is None}
+    floor = None
+    if src.name == "accepted":
+        floor = conn.execute("SELECT max(last) FROM accepted").fetchone()[0]
 
     rows, ips, last, n = [], set(), None, 0
-    for e in entries(src, cursor):
+    for e in entries(src, cursor, state):
+        if tail_rt and int(e["__REALTIME_TIMESTAMP"]) > tail_rt:
+            continue
         n += 1
         last = e.get("__CURSOR") or last
         msg = e.get("MESSAGE")
@@ -179,6 +207,8 @@ def import_source(conn, src):
             ip = row[2] if row else None
         else:
             row = (parse_sshd if src.name == "sshd" else parse_accepted)(msg, ts)
+            if row and src.name == "accepted" and state["reread"] and floor and ts <= floor:
+                row = None
             ip = row[1] if row else None
         if row:
             rows.append(row)
@@ -187,11 +217,11 @@ def import_source(conn, src):
 
     with conn:
         before = conn.total_changes
-        conn.executemany(INSERTS[src.name], rows)
-        added = conn.total_changes - before
+        conn.executemany(INSERTS[src.name], per_hour(rows) if src.name == "accepted" else rows)
+        added = len(rows) if src.name == "accepted" else conn.total_changes - before
         conn.executemany("INSERT OR IGNORE INTO ips (ip) VALUES (?)",
                          ((ip,) for ip in ips))
-        if new := (tail or last):
+        if new := ((tail and tail.get("__CURSOR")) or last):
             set_meta(conn, key, new)
     return n, added
 

@@ -158,21 +158,23 @@ def connect(path, write=False):
     return conn
 
 
-# Version 2: the logins sshd accepted.
+# Version 2: the logins sshd accepted, counted per hour, address, user and
+# key (automated logins can be thousands a day; one row each took 25 times
+# the space of everything else).
 SCHEMA_V2 = """
 CREATE TABLE accepted (
-    id          INTEGER PRIMARY KEY,
-    ts          INTEGER NOT NULL,   -- microseconds since the epoch
+    hour        INTEGER NOT NULL,   -- start of the hour, microseconds since the epoch
     ip          TEXT NOT NULL,
     user        TEXT NOT NULL,
     method      TEXT NOT NULL,      -- publickey, password, keyboard-interactive/pam...
+    fingerprint TEXT NOT NULL,      -- publickey: SHA256:...; "" without a key
     key_type    TEXT,               -- publickey: ED25519, RSA, ED25519-CERT...
-    fingerprint TEXT,               -- publickey: SHA256:...
-    UNIQUE (ts, ip, user)
+    n           INTEGER NOT NULL,   -- logins in that hour
+    first       INTEGER NOT NULL,   -- first and last of them, microseconds
+    last        INTEGER NOT NULL,
+    PRIMARY KEY (hour, ip, user, method, fingerprint)
 );
-CREATE INDEX accepted_ts ON accepted (ts);
-CREATE INDEX accepted_key ON accepted (user, method, fingerprint, ts);
-CREATE INDEX accepted_ip ON accepted (ip, ts);
+CREATE INDEX accepted_ip ON accepted (ip);
 """
 
 

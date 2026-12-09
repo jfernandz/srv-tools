@@ -239,8 +239,9 @@ def ip_detail(conn, ip):
         "reports": conn.execute("SELECT * FROM reports WHERE ip = ? ORDER BY "
                                 "coalesce(sent_at, 0) DESC, last_attack DESC", (ip,)).fetchall(),
         "accepted": conn.execute(
-            "SELECT user, method, key_type, fingerprint, count(*) AS n, min(ts) AS first, "
-            "max(ts) AS last FROM accepted WHERE ip = ? GROUP BY 1, 2, 3, 4 ORDER BY last DESC",
+            "SELECT user, method, max(key_type) AS key_type, fingerprint, sum(n) AS n, "
+            "min(first) AS first, max(last) AS last FROM accepted WHERE ip = ? "
+            "GROUP BY 1, 2, 4 ORDER BY last DESC",
             (ip,)).fetchall() if has_table(conn, "accepted") else [],
     }
 
@@ -285,28 +286,31 @@ def last_import(conn):
 
 
 # --- accepted logins -----------------------------------------------------
-# Each group carries its first login ever (not only in the window), so the
-# page can tell a key or an origin seen for the first time in the window.
+# Rows are hours (one per hour, address, user and key: n logins, first and
+# last); a window [since, until) takes the hours that start in it. Each group
+# carries its first login ever (not only in the window), so the page can tell
+# a key or an origin seen for the first time in the window.
 
 ATTACKER_SQL = "EXISTS (SELECT 1 FROM events e WHERE e.ip = a.ip AND e.kind = 'attack')"
+IN_WINDOW = "hour >= ? AND hour < ?"
 
 
 def accepted_totals(conn, since, until):
     q = lambda sql: conn.execute(sql, (since, until)).fetchone()  # noqa: E731
     k = dict(zip(("logins", "keys", "ips", "users"), q(
-        "SELECT count(*), count(DISTINCT coalesce(fingerprint, method || user)), "
-        "count(DISTINCT ip), count(DISTINCT user) FROM accepted WHERE ts >= ? AND ts < ?")))
-    k["new_keys"] = q("SELECT count(*) FROM (SELECT min(ts) AS f FROM accepted "
+        "SELECT coalesce(sum(n), 0), count(DISTINCT user || ' ' || method || ' ' || fingerprint), "
+        f"count(DISTINCT ip), count(DISTINCT user) FROM accepted WHERE {IN_WINDOW}")))
+    k["new_keys"] = q("SELECT count(*) FROM (SELECT min(first) AS f FROM accepted "
                       "GROUP BY user, method, fingerprint) WHERE f >= ? AND f < ?")[0]
-    k["new_ips"] = q("SELECT count(*) FROM (SELECT min(ts) AS f FROM accepted GROUP BY ip) "
+    k["new_ips"] = q("SELECT count(*) FROM (SELECT min(first) AS f FROM accepted GROUP BY ip) "
                      "WHERE f >= ? AND f < ?")[0]
     return k
 
 
 def accepted_per_day(conn, since, until, hourly=False):
-    key = HOUR_SQL if hourly else DAY_SQL
-    rows = conn.execute(f"SELECT {key} AS d, count(*) FROM accepted "
-                        "WHERE ts >= ? AND ts < ? GROUP BY d", (since, until))
+    key = (HOUR_SQL if hourly else DAY_SQL).replace("ts /", "hour /")
+    rows = conn.execute(f"SELECT {key} AS d, sum(n) FROM accepted "
+                        f"WHERE {IN_WINDOW} GROUP BY d", (since, until))
     parse = dt.datetime.fromisoformat if hourly else dt.date.fromisoformat
     return {parse(d): (n,) for d, n in rows}
 
@@ -315,12 +319,11 @@ def accepted_keys(conn, since, until):
     """Per user and key (or method, without a key): logins in the window,
     origins, first login ever, last login."""
     return conn.execute(
-        "SELECT a.user, a.method, a.key_type, a.fingerprint, count(*) AS n, "
-        "count(DISTINCT a.ip) AS ips, max(a.ts) AS last, f.first "
-        "FROM accepted a JOIN (SELECT user, method, fingerprint, min(ts) AS first FROM accepted "
-        "GROUP BY 1, 2, 3) f ON f.user = a.user AND f.method = a.method "
-        "AND f.fingerprint IS a.fingerprint "
-        "WHERE a.ts >= ? AND a.ts < ? GROUP BY 1, 2, 3, 4 ORDER BY last DESC",
+        "SELECT a.user, a.method, max(a.key_type) AS key_type, a.fingerprint, sum(a.n) AS n, "
+        "count(DISTINCT a.ip) AS ips, max(a.last) AS last, f.first "
+        "FROM accepted a JOIN (SELECT user, method, fingerprint, min(first) AS first "
+        "FROM accepted GROUP BY 1, 2, 3) f USING (user, method, fingerprint) "
+        f"WHERE a.{IN_WINDOW} GROUP BY 1, 2, 4 ORDER BY last DESC",
         (since, until)).fetchall()
 
 
@@ -328,17 +331,19 @@ def accepted_origins(conn, since, until):
     """Per address: where it is, logins in the window, users and keys,
     first login ever, last login, whether it ever attacked."""
     return conn.execute(
-        "SELECT a.ip, i.country, i.city, i.asn, i.as_org, count(*) AS n, "
-        "group_concat(DISTINCT a.user) AS users, count(DISTINCT a.fingerprint) AS keys, "
-        f"max(a.ts) AS last, f.first, {ATTACKER_SQL} AS attacker "
+        "SELECT a.ip, i.country, i.city, i.asn, i.as_org, sum(a.n) AS n, "
+        "group_concat(DISTINCT a.user) AS users, "
+        "count(DISTINCT a.user || ' ' || a.method || ' ' || a.fingerprint) AS keys, "
+        f"max(a.last) AS last, f.first, {ATTACKER_SQL} AS attacker "
         "FROM accepted a LEFT JOIN ips i USING (ip) "
-        "JOIN (SELECT ip, min(ts) AS first FROM accepted GROUP BY ip) f USING (ip) "
-        "WHERE a.ts >= ? AND a.ts < ? GROUP BY a.ip ORDER BY last DESC",
+        "JOIN (SELECT ip, min(first) AS first FROM accepted GROUP BY ip) f USING (ip) "
+        f"WHERE a.{IN_WINDOW} GROUP BY a.ip ORDER BY last DESC",
         (since, until)).fetchall()
 
 
 def accepted_recent(conn, since, until, limit=50):
+    """The latest hours with logins, per address, user and key."""
     return conn.execute(
-        "SELECT a.ts, a.ip, a.user, a.method, a.key_type, a.fingerprint, i.country, i.city "
-        "FROM accepted a LEFT JOIN ips i USING (ip) WHERE a.ts >= ? AND a.ts < ? "
-        "ORDER BY a.ts DESC LIMIT ?", (since, until, limit)).fetchall()
+        "SELECT a.hour, a.ip, a.user, a.method, a.key_type, a.fingerprint, a.n, a.first, a.last, "
+        f"i.country, i.city FROM accepted a LEFT JOIN ips i USING (ip) WHERE a.{IN_WINDOW} "
+        "ORDER BY a.last DESC LIMIT ?", (since, until, limit)).fetchall()
