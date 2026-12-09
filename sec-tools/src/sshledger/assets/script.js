@@ -123,6 +123,8 @@
       dragging = true;
       show(down.i, index(e.clientX));
     }
+    // no text selection while dragging (the click still happens)
+    cols.addEventListener("mousedown", function (e) { if (e.button === 0) e.preventDefault(); });
     cols.addEventListener("pointerdown", function (e) {
       if (e.button !== 0) return;
       down = { x: e.clientX, i: index(e.clientX) };
@@ -265,8 +267,9 @@
         start = null;
       }
     }
-    // keep the middle button from starting the browser's autoscroll
-    svg.addEventListener("mousedown", function (e) { if (e.button === 1) e.preventDefault(); });
+    // left: no text selection while drawing a box (a click on a country still
+    // happens); middle: no autoscroll
+    svg.addEventListener("mousedown", function (e) { if (e.button <= 1) e.preventDefault(); });
     svg.addEventListener("pointerdown", function (e) {
       var mouse = e.pointerType === "mouse";
       if (mouse && e.button !== 0 && e.button !== 1) return;

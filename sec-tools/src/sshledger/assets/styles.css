@@ -164,7 +164,7 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .badge.muted { color: var(--ink-2); }
 
 /* --- stacked columns -------------------------------------------------- */
-.barchart { margin: 4px 0 0; }
+.barchart { margin: 4px 0 0; user-select: none; -webkit-user-select: none; }
 .plot { position: relative; height: 200px; margin-left: 40px; border-bottom: 1px solid var(--base); }
 .gl { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--grid); }
 .gl b {
@@ -283,7 +283,8 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 }
 
 /* --- world map -------------------------------------------------------- */
-.map { margin: 0; position: relative; overflow: hidden; border-radius: 6px; }
+.map { margin: 0; position: relative; overflow: hidden; border-radius: 6px;
+  user-select: none; -webkit-user-select: none; }
 /* as wide as the card, but never taller than most of the window; --ar is
    the map's width/height, so the box keeps its proportions (the zoom maths
    rely on that) */
