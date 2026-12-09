@@ -10,7 +10,7 @@ from functools import lru_cache
 
 from . import queries
 from .geomap import world_map
-from .html import (ASSETS, Flags, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
+from .html import (ASSETS, Flags, score_band, ago, bar_chart, bucket_days, bucket_hours, country_name, esc,
                    fmt_int, heatmap, ip_url, local, score_badge, share_bar, status_badges,
                    time_cell, url)
 from .textreport import blocked_now
@@ -278,10 +278,10 @@ def overview(conn, params, nonce):
         stat("Attacks", fmt_int(k["attacks"])),
         stat("Attacking IPs", fmt_int(k["ips"]), f'{fmt_int(k["new_ips"])} new'),
         stat("Countries", fmt_int(k["countries"])),
-        stat("Research scanners", f'<a href="{esc(rq(kind="scanner"))}">{fmt_int(k["scanners"])}</a>',
+        stat("Research scanners", f'<a href="{esc(rq(scanner="only"))}">{fmt_int(k["scanners"])}</a>',
              "whitelisted by AbuseIPDB"),
         stat("Login attempts", fmt_int(k["logins"]), "invalid users and failed logins"),
-        stat("Blocked now", f'<a href="{esc(url("/ips", kind="blocked", range="all"))}">'
+        stat("Blocked now", f'<a href="{esc(url("/ips", blocks="now", range="all"))}">'
                             f'{fmt_int(k["blocked_now"])}</a>'),
         stat("Reported", f'<a href="{esc(url("/reports", **w.qs))}">'
                          f'{fmt_int(k["reported"])}</a>', "to AbuseIPDB"),
@@ -326,15 +326,15 @@ def overview(conn, params, nonce):
 
     rows = []
     for r in queries.scanners(conn, w.since, w.until):
-        rows.append(f'<tr><td>{esc(r["name"])}</td><td class="n">{fmt_int(r["ips"])}</td>'
-                    f'<td class="n">{fmt_int(r["attacks"])}</td></tr>')
+        rows.append(f'<tr><td><a href="{esc(rq(scanner=r["name"]))}">{esc(r["name"])}</a></td>'
+                    f'<td class="n">{fmt_int(r["ips"])}</td><td class="n">{fmt_int(r["attacks"])}</td></tr>')
     parts.append(card("Research scanners", table(["Scanner", "IPs", "Attacks"], rows),
-                      f'<a class="more" href="{esc(rq(kind="scanner"))}">IPs</a>',
+                      f'<a class="more" href="{esc(rq(scanner="only"))}">IPs</a>',
                       sub="Whitelisted by AbuseIPDB: never reported"))
 
     blocked = blocked_now(conn)
     recent, _ = queries.attackers(conn, w.since, w.until, limit=15)
-    parts.append(card("Latest attackers", attackers_table(recent, flags, blocked, w), wide=True,
+    parts.append(card("Latest attackers", attackers_table(recent, flags, blocked, rq), wide=True,
                       extra=f'<a class="more" href="{esc(rq())}">all</a>'))
     parts.append(card("AbuseIPDB quota", quota_block(conn), wide=True))
 
@@ -353,7 +353,8 @@ def table(headers, rows, opt=(), cls="", titles=None):
             f'<tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def attackers_table(rows, flags, blocked, w):
+def attackers_table(rows, flags, blocked, link):
+    """link(**filter) -> the /ips URL with that filter added: the pills link there."""
     out = []
     for r in rows:
         org = f'AS{r["asn"]} {r["as_org"] or ""}'.strip() if r["asn"] else ""
@@ -366,10 +367,10 @@ def attackers_table(rows, flags, blocked, w):
             f'<td class="opt org">{esc(org)}</td>'
             f'<td class="n">{fmt_int(r["n"])}</td>'
             f'<td class="n opt">{fmt_int(r["logins"]) if r["logins"] else ""}</td>'
-            f'<td class="n">{blocks_cell(r["blocks"], r["blacklisted"])}</td>'
+            f'<td class="n">{blocks_cell(r["blocks"], r["blacklisted"], link)}</td>'
             f'<td class="t">{time_cell(r["last"])}</td>'
-            f'<td class="badges">{score_badge(r["score"], r["total_reports"], r["distinct_users"], r["last_reported"], r["whitelisted"])} '
-            f'{status_badges(r["ip"] in blocked, scanner)}</td></tr>')
+            f'<td class="badges">{score_badge(*abuse_args(r), href=link(score=score_band(r["score"])))} '
+            f'{status_badges(r["ip"] in blocked, scanner, link)}</td></tr>')
     return table(["IP", "Where", "Network", "Attacks", "Login tries", "Blocked", "Last attack", "Status"],
                  out, opt={2, 4}, titles={
                      4: "Failed logins and invalid users sshd logged: attempts, none got in",
@@ -381,12 +382,17 @@ def abuse_args(c):
     return c["score"], c["total_reports"], c["distinct_users"], c["last_reported"], c["whitelisted"]
 
 
-def blocks_cell(n, forever):
+def blocks_cell(n, forever, link=None):
+    def a(text, key, title, cls=""):
+        cls = f' class="{cls}"' if cls else ""
+        if link:
+            return f'<a{cls} href="{esc(link(blocks=key))}" title="{title}">{text}</a>'
+        return f'<span{cls} title="{title}">{text}</span>'
     if forever:
-        return '<span title="blacklisted by sshguard: blocked for good">forever</span>'
+        return a("forever", "forever", "blacklisted by sshguard: blocked for good")
     if not n:
-        return '<span class="muted" title="never blocked by sshguard">never</span>'
-    return f'{fmt_int(n)}×'
+        return a("never", "never", "never blocked by sshguard", "muted")
+    return a(f"{fmt_int(n)}×", "ever", f"blocked {n} times by sshguard")
 
 
 
@@ -408,10 +414,17 @@ def countries(conn, params, nonce):
 
 # --- /ips ----------------------------------------------------------------
 
-KINDS = {"": "All", "attacker": "Not whitelisted", "scanner": "Research scanners",
-         "blocked": "Blocked now", "neverblocked": "Never blocked", "unchecked": "Not checked"}
+BLOCKS = {"": "Any", "now": "Blocked now", "ever": "Ever blocked", "forever": "Blacklisted (forever)",
+          "never": "Never blocked"}
+SCORES = {"": "Any", "high": "High (75–100)", "medium": "Medium (25–74)", "low": "Low (1–24)",
+          "zero": "0", "unchecked": "Not checked"}
+SCANNERS = {"": "Include", "no": "Exclude", "only": "Only"}
 SORTS = {"last": "Last attack", "first": "First attack", "attacks": "Attacks",
          "score": "Score", "logins": "Login tries", "blocks": "Blocks"}
+# the single "kind" filter of the first 0.4 builds
+OLD_KINDS = {"scanner": ("scanner", "only"), "attacker": ("scanner", "no"), "blocked": ("blocks", "now"),
+             "neverblocked": ("blocks", "never"), "unchecked": ("score", "unchecked")}
+SCANNER_RE = r"[\w .,&()'/+-]{1,120}"
 
 
 def ips(conn, params, nonce):
@@ -419,36 +432,60 @@ def ips(conn, params, nonce):
     country = params.get("country", r"[A-Z]{2}")
     asn_s = params.get("asn", r"\d{1,10}")
     asn = int(asn_s) if asn_s is not None else None
-    kind = params.get("kind", "|".join(k for k in KINDS if k), "")
+    f = {"blocks": params.get("blocks", "|".join(k for k in BLOCKS if k)),
+         "score": params.get("score", "|".join(k for k in SCORES if k)),
+         "scanner": params.get("scanner", SCANNER_RE)}
+    old = params.get("kind", "|".join(OLD_KINDS))
+    if old:
+        f[OLD_KINDS[old][0]] = OLD_KINDS[old][1]
     prefix = params.get("q", r"[0-9A-Fa-f:.]{1,45}")
     sort = params.get("sort", "|".join(SORTS), "last")
     page = params.page()
     flags = Flags()
     blocked = blocked_now(conn)
-    rows, total = queries.attackers(conn, w.since, w.until, country, asn, kind, prefix, sort,
-                                    PAGE_SIZE, (page - 1) * PAGE_SIZE, blocked)
-    keep = {"country": country, "asn": asn_s, "kind": kind, "q": prefix, "sort": sort if sort != "last" else None,
-            **w.qs}
+    rows, total = queries.attackers(conn, w.since, w.until, country, asn, prefix, sort,
+                                    PAGE_SIZE, (page - 1) * PAGE_SIZE, blocked, **f)
+    keep = {"country": country, "asn": asn_s, **f, "q": prefix,
+            "sort": sort if sort != "last" else None, **w.qs}
 
-    def opts(name, choices, current):
-        return "".join(f'<option value="{esc(v)}"{" selected" if v == current else ""}>{esc(t)}</option>'
+    def link(**kw):
+        return url("/ips", **{**keep, **kw})
+
+    def opts(choices, current):
+        return "".join(f'<option value="{esc(v)}"{" selected" if v == (current or "") else ""}>{esc(t)}</option>'
                        for v, t in choices.items())
+    scanners = dict(SCANNERS)
+    if f["scanner"] and f["scanner"] not in scanners:
+        scanners[f["scanner"]] = f"Only {f['scanner']}"
     hidden = "".join(f'<input type="hidden" name="{n}" value="{esc(v)}">'
                      for n, v in (*w.qs.items(), ("country", country), ("asn", asn_s)) if v)
     filters = (f'<form class="filters" method="get" action="/ips">{hidden}'
-               f'<label>Show <select name="kind">{opts("kind", KINDS, kind)}</select></label>'
-               f'<label>Sort by <select name="sort">{opts("sort", SORTS, sort)}</select></label>'
+               f'<label>Blocked <select name="blocks">{opts(BLOCKS, f["blocks"])}</select></label>'
+               f'<label>Score <select name="score">{opts(SCORES, f["score"])}</select></label>'
+               f'<label>Research scanners <select name="scanner">{opts(scanners, f["scanner"])}</select></label>'
                f'<label>IP starts with <input name="q" value="{esc(prefix or "")}" size="14" '
                f'inputmode="text" autocomplete="off" pattern="[0-9A-Fa-f:.]{{1,45}}"></label>'
+               f'<label>Sort by <select name="sort">{opts(SORTS, sort)}</select></label>'
                f'<button>Apply</button></form>')
     chips = []
     if country:
-        chips.append(f'{flags.country(country)} <a href="{esc(url("/ips", **{**keep, "country": None}))}" aria-label="remove">×</a>')
+        chips.append((flags.country(country), "country"))
     if asn is not None:
         org = conn.execute("SELECT max(as_org) FROM ips WHERE coalesce(asn, 0) = ?", (asn,)).fetchone()[0]
-        chips.append(f'{esc(f"AS{asn} {org or ""}".strip() if asn else "Unknown network")} '
-                     f'<a href="{esc(url("/ips", **{**keep, "asn": None}))}" aria-label="remove">×</a>')
-    chips_html = "".join(f'<span class="chip">{c}</span>' for c in chips)
+        chips.append((esc(f"AS{asn} {org or ''}".strip() if asn else "Unknown network"), "asn"))
+    if f["blocks"]:
+        chips.append((esc(BLOCKS[f["blocks"]]), "blocks"))
+    if f["score"]:
+        chips.append((esc(f"Score: {SCORES[f['score']]}"), "score"))
+    if f["scanner"]:
+        chips.append((esc(f"Scanners: {scanners[f['scanner']]}"), "scanner"))
+    if prefix:
+        chips.append((f"IP {esc(prefix)}…", "q"))
+    chips_html = "".join(f'<span class="chip">{text} <a href="{esc(link(**{key: None}))}" '
+                         f'aria-label="remove this filter">×</a></span>' for text, key in chips)
+    if len(chips) > 1:
+        chips_html += (f'<a class="clearall" href="{esc(url("/ips", **w.qs, sort=keep["sort"]))}">'
+                       f'clear all</a>')
 
     pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
     pager = ""
@@ -457,7 +494,8 @@ def ips(conn, params, nonce):
         nxt = f'<a href="{esc(url("/ips", **keep, page=page + 1))}">next →</a>' if page < pages else ""
         pager = f'<nav class="pager">{prev}<span>page {page} of {pages}</span>{nxt}</nav>'
     body = card(f"Attackers ({fmt_int(total)})",
-                f"{filters}{chips_html}{attackers_table(rows, flags, blocked, w)}{pager}", wide=True,
+                f'{filters}<div class="chips">{chips_html}</div>'
+                f"{attackers_table(rows, flags, blocked, link)}{pager}", wide=True,
                 sub=f"IPs that attacked in the {esc(w.label)}")
     return layout("Attackers", "ips", w, body, flags, "/ips",
                   {k: v for k, v in keep.items() if k not in ("range", "from", "to")}, conn=conn, nonce=nonce)

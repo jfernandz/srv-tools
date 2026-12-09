@@ -3,13 +3,14 @@
 from Natural Earth's 1:50m countries (public domain).
 
 The countries are projected with Equal Earth (equal-area: a country's size
-on the map is its real size), scaled to 1000 px wide, simplified with
-Douglas-Peucker at 0.5 px and stored as SVG paths of integers, relative
-after the first point (~45 KB). Antarctica is left out. The page projects
+on the map is its real size), scaled to 4000 units wide (the page shows
+it ~1000 px wide and zooms in up to 12x), simplified with Douglas-Peucker
+at 1.5 units and stored as SVG paths of integers, relative after the
+first point (~59 KB, 24 KB gzipped). Antarctica is left out. The page projects
 the attackers' coordinates with the same formula and the "scale" and
 "offset" stored here (sshledger/geomap.py).
 
-  {"source": ..., "width": 1000, "height": h, "scale": s, "offset": [x0, y0],
+  {"source": ..., "width": 4000, "height": h, "scale": s, "offset": [x0, y0],
    "countries": {"ES": "M480 190l2-1...z", ...}, "other": ["M...", ...]}
 
 "other" holds the areas with no ISO code of their own (Siachen Glacier...).
@@ -27,8 +28,8 @@ import sys
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "src/sshledger/assets"
-WIDTH = 1000
-TOLERANCE = 0.5
+WIDTH = 4000
+TOLERANCE = 1.5
 SKIP = {"AQ"}
 # no ISO code of their own in Natural Earth; DB-IP places their IPs here
 ALIASES = {"Somaliland": "SO", "Northern Cyprus": "CY"}

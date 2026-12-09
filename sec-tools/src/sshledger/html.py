@@ -123,16 +123,31 @@ class Flags:
 
 # --- badges --------------------------------------------------------------
 
-SCORE_LEVELS = ((75, "crit", "high"), (25, "serious", "medium"), (1, "warn", "low"), (0, "ok", "none"))
+SCORE_LEVELS = ((75, "crit", "high"), (25, "serious", "medium"), (1, "warn", "low"), (0, "ok", "zero"))
 
 
-def score_badge(score, reports=None, users=None, last=None, whitelisted=False):
+def score_band(score):
+    """The score filter of /ips a score falls in."""
+    if score is None:
+        return "unchecked"
+    return next(b for lim, _, b in SCORE_LEVELS if score >= lim)
+
+
+def pill(tag_html, href, attrs):
+    """A badge; a link to a filter when href is given."""
+    if href:
+        return f'<a href="{esc(href)}" {attrs}>{tag_html}</a>'
+    return f'<span {attrs}>{tag_html}</span>'
+
+
+def score_badge(score, reports=None, users=None, last=None, whitelisted=False, href=None):
     """AbuseIPDB confidence score: a status dot plus the number, never color
     alone; its tooltip says what the number means."""
     if score is None:
-        return ('<span class="badge muted" tabindex="0" data-tip="Not checked in AbuseIPDB yet\n'
-                'The daily run checks new attackers; when the quota runs out, the rest wait '
-                'for the next day.">not checked</span>')
+        return pill("not checked", href,
+                    'class="badge muted" data-tip="Not checked in AbuseIPDB yet\n'
+                    'The daily run checks new attackers; when the quota runs out, the rest wait '
+                    'for the next day."')
     cls, band = next((c, b) for lim, c, b in SCORE_LEVELS if score >= lim)
     lines = [f"AbuseIPDB abuse confidence: {score}%",
              "How sure AbuseIPDB is that this IP is abusive, from the reports of its users: "
@@ -145,17 +160,22 @@ def score_badge(score, reports=None, users=None, last=None, whitelisted=False):
         lines.append("Whitelisted by AbuseIPDB: its score stays at 0.")
     lines.append(f"Level here: {band}. sshledger's bands: 75–100 high, 25–74 medium, 1–24 low "
                  "(AbuseIPDB has no official bands; its blacklist takes 25 to 100, 100 by default).")
-    return (f'<span class="score {cls}" tabindex="0" data-tip="{esc(chr(10).join(lines))}">'
-            f'<i class="dot"></i>{score}%</span>')
+    if href:
+        lines.append(f"Click: the attackers with a {band} score.")
+    return pill(f'<i class="dot"></i>{score}%', href,
+                f'class="score {cls}" data-tip="{esc(chr(10).join(lines))}"'
+                + ("" if href else ' tabindex="0"'))
 
 
-def status_badges(blocked=False, scanner=None):
+def status_badges(blocked=False, scanner=None, link=None):
+    """link(**filter) -> URL of /ips with that filter; None: plain badges."""
     out = []
     if blocked:
-        out.append('<span class="badge crit"><i class="dot"></i>blocked</span>')
+        out.append(pill('<i class="dot"></i>blocked', link and link(blocked="now"),
+                        'class="badge crit" title="blocked by sshguard right now"'))
     if scanner:
-        out.append(f'<span class="badge info" title="research scanner whitelisted by AbuseIPDB">'
-                   f'<i class="dot"></i>scanner: {esc(scanner)}</span>')
+        out.append(pill(f'<i class="dot"></i>scanner: {esc(scanner)}', link and link(scanner=scanner),
+                        'class="badge info" title="research scanner whitelisted by AbuseIPDB"'))
     return " ".join(out)
 
 

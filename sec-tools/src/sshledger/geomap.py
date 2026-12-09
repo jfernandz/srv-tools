@@ -14,7 +14,7 @@ from .html import ASSETS, country_name, esc, fmt_int
 A1, A2, A3, A4 = 1.340264, -0.081106, 0.000893, 0.003796
 M = math.sqrt(3) / 2
 LEVELS = 6
-DOT_MIN, DOT_MAX = 1.6, 9.0
+DOT_MIN, DOT_MAX = 1.6, 9.0    # on a map 1000 units wide
 
 
 @lru_cache(maxsize=1)
@@ -71,13 +71,14 @@ def world_map(countries, places, country_url):
                      f'<path class="land q{level(r["attacks"], vmax)}" d="{d}"/></a>')
 
     pmax = max((p["attacks"] for p in places), default=0)
+    unit = w["width"] / 1000
     dots = []
     for p in sorted(places, key=lambda p: -p["attacks"]):
         x, y = project(w, p["lat"], p["lon"])
-        r = DOT_MIN + (DOT_MAX - DOT_MIN) * math.sqrt(p["attacks"] / pmax) if pmax else DOT_MIN
+        r = (DOT_MIN + (DOT_MAX - DOT_MIN) * math.sqrt(p["attacks"] / pmax) if pmax else DOT_MIN) * unit
         where = ", ".join(x for x in (p["city"], country_name(p["country"])) if x)
         tip = f"{where}\n{plural(p['attacks'], 'attack')} from {plural(p['ips'], 'IP')}"
-        dots.append(f'<circle class="place" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" '
+        dots.append(f'<circle class="place" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" data-r="{r:.1f}" '
                     f'data-tip="{esc(tip)}"/>')
 
     ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(LEVELS + 1))
@@ -95,6 +96,13 @@ def world_map(countries, places, country_url):
              '<table class="num"><thead><tr><th>Place</th><th>Attacks</th><th>IPs</th></tr></thead>'
              f'<tbody>{rows}</tbody></table></div></details>') if places else ""
 
+    controls = ('<div class="mapctl" hidden>'
+                '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>'
+                '<button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>'
+                '<button type="button" data-zoom="reset" aria-label="Whole world" title="Whole world">⟲</button>'
+                '</div><p class="maphint" hidden>Ctrl + wheel, pinch or double-click to zoom; '
+                'drag to move once zoomed in</p>')
     return (f'<figure class="map"><svg viewBox="0 0 {w["width"]} {w["height"]}" role="img" '
             f'aria-label="World map of the attacks by country and place">'
-            f'{"".join(parts)}<g class="places">{"".join(dots)}</g></svg></figure>{legend}{table}')
+            f'{"".join(parts)}<g class="places">{"".join(dots)}</g></svg>{controls}</figure>'
+            f'{legend}{table}')

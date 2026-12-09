@@ -230,6 +230,12 @@ button { cursor: pointer; }
   padding: 2px 6px 2px 8px; border: 1px solid var(--grid); border-radius: 999px; font-size: 0.85rem;
 }
 .chip > a { color: var(--ink-2); padding: 0 4px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; }
+.chips:empty { display: none; }
+.clearall { font-size: 0.85rem; margin-bottom: 10px; }
+a.badge, a.score { text-decoration: none; color: var(--ink); }
+a.badge:hover, a.score:hover { border-color: var(--ink-2); }
+.badge.muted, a.badge.muted { color: var(--ink-2); }
 .pager { display: flex; justify-content: center; gap: 16px; margin-top: 12px; font-size: 0.9rem; }
 .pager span { color: var(--ink-2); }
 
@@ -273,17 +279,27 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 }
 
 /* --- world map -------------------------------------------------------- */
-.map { margin: 0; }
-.map svg { display: block; width: 100%; height: auto; }
-.land { stroke: var(--surface); stroke-width: 0.5; stroke-linejoin: round; }
+.map { margin: 0; position: relative; overflow: hidden; border-radius: 6px; }
+.map svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.map.zoomed svg { touch-action: none; cursor: grab; }
+.map.panning svg { cursor: grabbing; }
+.land { stroke: var(--surface); stroke-width: 0.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .land.q0 { fill: var(--q0); }
 .land.q1 { fill: var(--q1); } .land.q2 { fill: var(--q2); } .land.q3 { fill: var(--q3); }
 .land.q4 { fill: var(--q4); } .land.q5 { fill: var(--q5); } .land.q6 { fill: var(--q6); }
-.map a:hover .land, .map a:focus-visible .land { stroke: var(--ink); stroke-width: 1; }
+.map a:hover .land, .map a:focus-visible .land { stroke: var(--ink); stroke-width: 1.2px; }
+.mapctl { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 4px; }
+.mapctl button {
+  width: 30px; height: 30px; padding: 0; font-size: 1.1rem; line-height: 1;
+  background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+.maphint { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 0.72rem; color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 1px 6px; border-radius: 4px; }
+@media (max-width: 760px) { .maphint { display: none; } }
 .map a:focus { outline: none; }
 .place {
   fill: var(--ink); fill-opacity: 0.55;
-  stroke: var(--surface); stroke-width: 0.8;
+  stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke;
 }
 .place:hover { fill-opacity: 1; stroke: var(--ink); }
 .maplegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; margin-top: 8px; }

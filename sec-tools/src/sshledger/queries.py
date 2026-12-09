@@ -127,9 +127,26 @@ IP_SORTS = {
 }
 
 
-def attackers(conn, since, until, country=None, asn=None, kind=None, prefix=None,
-              sort="last", limit=100, offset=0, blocked=None):
-    """Attacking IPs with their figures; (rows, total count)."""
+SCORE_BANDS = {
+    "high": "c.score >= 75",
+    "medium": "c.score BETWEEN 25 AND 74",
+    "low": "c.score BETWEEN 1 AND 24",
+    "zero": "c.score = 0",
+    "unchecked": "c.ip IS NULL",
+}
+BLOCK_FILTERS = {
+    "ever": "b.n IS NOT NULL",
+    "forever": "b.forever = 1",
+    "never": "b.n IS NULL",
+}
+
+
+def attackers(conn, since, until, country=None, asn=None, prefix=None,
+              sort="last", limit=100, offset=0, blocked=None,
+              blocks=None, score=None, scanner=None):
+    """Attacking IPs with their figures; (rows, total count). blocks: now
+    (blocked now: the set `blocked`), ever, forever, never; score: a key of
+    SCORE_BANDS; scanner: only, no, or a scanner's name."""
     where, args = [], [since, until, since, until]
     if country:
         where.append("coalesce(i.country, '') = ?")
@@ -140,18 +157,21 @@ def attackers(conn, since, until, country=None, asn=None, kind=None, prefix=None
     if prefix:
         where.append("a.ip LIKE ? ESCAPE '\\'")
         args.append(prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    if kind == "scanner":
+    if score:
+        where.append(SCORE_BANDS[score])
+    if scanner == "only":
         where.append("c.whitelisted = 1")
-    elif kind == "attacker":
+    elif scanner == "no":
         where.append("coalesce(c.whitelisted, 0) = 0")
-    elif kind == "unchecked":
-        where.append("c.ip IS NULL")
-    elif kind == "neverblocked":
-        where.append("b.n IS NULL")
-    if kind == "blocked":
+    elif scanner:
+        where.append("c.whitelisted = 1 AND coalesce(c.domain, c.isp, 'unknown') = ?")
+        args.append(scanner)
+    if blocks == "now":
         ips = sorted(blocked or ())
         where.append(f"a.ip IN ({','.join('?' * len(ips)) or 'NULL'})")
         args.extend(ips)
+    elif blocks:
+        where.append(BLOCK_FILTERS[blocks])
     cond = ("WHERE " + " AND ".join(where)) if where else ""
     base = (
         "FROM (SELECT ip, count(*) AS n, min(ts) AS first, max(ts) AS last FROM events "
