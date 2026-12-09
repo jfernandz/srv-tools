@@ -9,11 +9,17 @@ import os
 import sys
 
 LIBDIR = "@PKGDATADIR@"
+VERSION = "@VERSION@"
 if LIBDIR.startswith("@"):  # not installed: run from the checkout
     LIBDIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
+    VERSION = "checkout"
 # the installed package is read-only for the units; don't litter it as root
 sys.dont_write_bytecode = True
 sys.path.insert(0, LIBDIR)
+
+import sshledger  # noqa: E402
+
+sshledger.VERSION = VERSION
 
 from sshledger.cli import main  # noqa: E402
 

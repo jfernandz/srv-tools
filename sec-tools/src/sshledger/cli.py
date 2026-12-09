@@ -5,6 +5,8 @@ import os
 import sys
 from pathlib import Path
 
+import sshledger
+
 from . import abuseipdb, db, geo, journal, textreport
 from .util import env_flag, info, warn
 
@@ -25,6 +27,7 @@ def parse_args(argv):
 
     p = argparse.ArgumentParser(prog="sshledger", description=DESCRIPTION,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=f"sshledger {sshledger.VERSION}")
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     s = sub.add_parser("show", parents=[common],

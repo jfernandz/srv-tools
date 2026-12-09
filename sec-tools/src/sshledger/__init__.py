@@ -8,3 +8,6 @@ Modules:
   textreport the plain-text report (sshledger show)
   cli        the sshledger command line
 """
+
+# set by the launcher (src/bin/sshledger): the package's version
+VERSION = "unknown"

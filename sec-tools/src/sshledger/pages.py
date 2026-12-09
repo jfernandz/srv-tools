@@ -9,6 +9,8 @@ import socket
 import time
 from functools import lru_cache
 
+import sshledger
+
 from . import keys, queries
 from .db import has_table
 from .geomap import world_map
@@ -188,6 +190,7 @@ def layout(title, active, w, body, flags, path, params=None, conn=None, nonce=""
 {body}
 </main>
 <footer>
+  sshledger {esc(sshledger.VERSION)} ·
   IP geolocation by <a href="https://db-ip.com">DB-IP</a> (CC BY 4.0) ·
   flags from <a href="https://github.com/lipis/flag-icons">flag-icons</a> (MIT) ·
   map from <a href="https://www.naturalearthdata.com">Natural Earth</a> ·
