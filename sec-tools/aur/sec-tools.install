@@ -29,6 +29,9 @@ MSG
 
 post_upgrade() {
   systemctl daemon-reload >/dev/null 2>&1 || true
+  # a running web server keeps serving the old code until it is idle for
+  # 10 minutes: stop it, the socket starts the new one on the next request
+  systemctl try-restart sshledger-web.service >/dev/null 2>&1 || true
   # $2: the version upgraded from
   if [ "$(vercmp "$2" 0.7.0)" -lt 0 ]; then
     printf '\nsec-tools 0.7.0 adds a daily digest, not enabled yet:\n\n%s\n\n' "$(digest_steps -)"
