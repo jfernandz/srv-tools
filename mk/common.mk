@@ -74,13 +74,21 @@ BUILT_SCRIPTS := $(addprefix $(BUILDDIR)/bin/,$(SCRIPTS))
 all: build
 build: $(BUILT_UNITS) $(BUILT_SCRIPTS) $(MAN_GZ)
 
-SUBST = sed -e 's|@BINDIR@|$(BINDIR)|g' -e 's|@PKGDATADIR@|$(PKGDATADIR)|g'
+SUBST = sed -e 's|@BINDIR@|$(BINDIR)|g' -e 's|@PKGDATADIR@|$(PKGDATADIR)|g' -e 's|@VERSION@|$(VERSION)|g'
+
+# Rewritten only when VERSION changes, so scripts that say @VERSION@ are
+# built again for a new version even when their source did not change.
+VERSION_STAMP := $(BUILDDIR)/.version
+$(VERSION_STAMP): FORCE
+	@mkdir -p $(@D); echo '$(VERSION)' | cmp -s - $@ || echo '$(VERSION)' > $@
+.PHONY: FORCE
+FORCE:
 
 $(BUILDDIR)/units/%: $(SRC_DIR)/%
 	@mkdir -p $(@D)
 	$(SUBST) $< > $@
 
-$(BUILDDIR)/bin/%: $(SRC_DIR)/%
+$(BUILDDIR)/bin/%: $(SRC_DIR)/% $(VERSION_STAMP)
 	@mkdir -p $(@D)
 	$(SUBST) $< > $@
 
