@@ -102,7 +102,8 @@ def login_alerts(conn, since, until):
             alerts.append(f"{'🆕 new origin' if r['first'] >= since else '⚠️ origin'} "
                           f"{flag(r['country'])}{esc(r['ip'])}" + (f" ({esc(where)})" if where else "")
                           + (f", {count(attacked, 'attack')} too" if attacked else ""))
-    line = f"🔑 {count(t['logins'], 'login')} · {count(t['keys'], 'key')} · {count(t['ips'], 'origin')}"
+    line = (f"🔑 {count(t['logins'], 'accepted login')} · {count(t['keys'], 'key')} · "
+            f"{count(t['ips'], 'origin')}")
     return line, alerts
 
 
@@ -112,6 +113,8 @@ def caption(conn, day):
     lines = [f"🛡 <b>sshledger</b> · {esc(socket.gethostname())} · {esc(day.strftime('%a %b %-d'))}",
              f"⚔️ {count(k['attacks'], 'attack')} · {count(k['ips'], 'IP')} ({k['new_ips']:,} new)"
              + trend(conn, day, k["attacks"], since)]
+    if k["logins"]:
+        lines.append(f"🚫 {count(k['logins'], 'failed login attempt')}")
     top = queries.top_countries(conn, since, until, 3)
     if top:
         lines.append("🌍 " + " · ".join(f"{flag(r['country'])}{r['attacks']:,}" for r in top))
