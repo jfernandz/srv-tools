@@ -171,7 +171,7 @@ def status_badges(blocked=False, scanner=None, link=None):
     """link(**filter) -> URL of /ips with that filter; None: plain badges."""
     out = []
     if blocked:
-        out.append(pill('<i class="dot"></i>blocked', link and link(blocked="now"),
+        out.append(pill('<i class="dot"></i>blocked', link and link(blocks="now"),
                         'class="badge crit" title="blocked by sshguard right now"'))
     if scanner:
         out.append(pill(f'<i class="dot"></i>scanner: {esc(scanner)}', link and link(scanner=scanner),
