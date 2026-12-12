@@ -17,6 +17,9 @@
   /* heat: one warm family, light (few) to deep red (many) */
   --q0: #f0f0f0; --q1: #fde3d3; --q2: #fbbf9c; --q3: #f6935f;
   --q4: #e8612f; --q5: #c43d1b; --q6: #8c2410;
+  /* map: a cool sea, land without attacks at the "none" end of the heat
+     ramp (lighter than q1 here, darker on dark), borders that show */
+  --sea: #dde6ee; --land: #fbfbfb; --coast: #a9a9a9;
   --tip-bg: #191919; --tip-ink: #efefef;
   --radius: 8px;
 }
@@ -35,6 +38,7 @@
     /* heat on dark: dim ember (few) to glowing orange (many) */
     --q0: #232323; --q1: #4a2116; --q2: #74301b; --q3: #a3401f;
     --q4: #d25526; --q5: #f2763f; --q6: #ffa36e;
+    --sea: #0b0e12; --land: #272727; --coast: #555555;
     --tip-bg: #efefef; --tip-ink: #191919;
   }
 }
@@ -333,8 +337,10 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   background: color-mix(in srgb, var(--s1) 14%, transparent);
   border: 1px solid var(--s1); border-radius: 2px;
 }
-.land { stroke: var(--surface); stroke-width: 0.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.land.q0 { fill: var(--q0); }
+.sea { fill: var(--sea); }
+.land { stroke: var(--coast); stroke-width: 0.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.land.q0 { fill: var(--land); }
+.cell.land0 { background: var(--land); box-shadow: inset 0 0 0 1px var(--coast); }
 .land.q1 { fill: var(--q1); } .land.q2 { fill: var(--q2); } .land.q3 { fill: var(--q3); }
 .land.q4 { fill: var(--q4); } .land.q5 { fill: var(--q5); } .land.q6 { fill: var(--q6); }
 .map a:hover .land, .map a:focus-visible .land { stroke: var(--ink); stroke-width: 1.2px; }

@@ -36,6 +36,20 @@ def project(w, lat, lon):
     return (x - x0) * w["scale"], (y - y0) * w["scale"]
 
 
+@lru_cache(maxsize=1)
+def _sea(width, height, scale):
+    w = world()
+    edge = [project(w, lat, -180) for lat in range(90, -91, -2)]
+    edge += [project(w, lat, 180) for lat in range(-90, 91, 2)]
+    return "M" + "L".join(f"{x:.0f} {y:.0f}" for x, y in edge) + "Z"
+
+
+def sea(w):
+    """The outline of the globe (the meridians of ±180° in Equal Earth),
+    filled as the sea behind the land."""
+    return _sea(w["width"], w["height"], w["scale"])
+
+
 def level(n, vmax):
     """1..LEVELS on a log scale: a few countries have most of the attacks."""
     if not n:
@@ -59,7 +73,7 @@ def world_map(countries, places, country_url):
     vmax = max((r["attacks"] for r in by_code.values()), default=0)
 
     quiet = [d for c, d in w["countries"].items() if c not in by_code] + w["other"]
-    parts = [f'<path class="land q0" d="{"".join(quiet)}"/>']
+    parts = [f'<path class="sea" d="{sea(w)}"/>', f'<path class="land q0" d="{"".join(quiet)}"/>']
     for code, r in sorted(by_code.items(), key=lambda kv: kv[1]["attacks"]):
         d = w["countries"].get(code)
         if not d:
@@ -86,7 +100,7 @@ def world_map(countries, places, country_url):
             labels.append(f'<text class="plabel" x="{x:.1f}" y="{y:.1f}" data-r="{r:.1f}" '
                           f'display="none">{esc(p["city"])}</text>')
 
-    ramp = "".join(f'<i class="cell q{i}"></i>' for i in range(LEVELS + 1))
+    ramp = '<i class="cell land0"></i>' + "".join(f'<i class="cell q{i}"></i>' for i in range(1, LEVELS + 1))
     legend = (f'<div class="maplegend"><div class="ramp"><span>0</span>{ramp}'
               f'<span>{fmt_int(vmax)} attacks</span><span class="muted">(log scale)</span></div>'
               f'<span class="dotkey"><svg viewBox="0 0 20 20" aria-hidden="true">'
