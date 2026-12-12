@@ -35,9 +35,11 @@
     --s1: #338ced;
     --s2: #e24d8b;
     --info: #e24d8b;
-    /* heat on dark: dim ember (few) to glowing orange (many) */
-    --q0: #232323; --q1: #4a2116; --q2: #74301b; --q3: #a3401f;
-    --q4: #d25526; --q5: #f2763f; --q6: #ffa36e;
+    /* heat on dark: dull maroon (few) to vivid red (many). More is more
+       saturated, not paler: a ramp ending in light peach read backwards
+       (the countries with most attacks looked the faintest) */
+    --q0: #232323; --q1: #4a1d16; --q2: #6e1f15; --q3: #962113;
+    --q4: #bf2411; --q5: #e2290f; --q6: #ff3416;
     --sea: #0b0e12; --land: #272727; --coast: #555555;
     --tip-bg: #efefef; --tip-ink: #191919;
   }
