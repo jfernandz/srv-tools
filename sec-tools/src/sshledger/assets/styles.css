@@ -18,7 +18,7 @@
   --q0: #f0f0f0; --q1: #fde3d3; --q2: #fbbf9c; --q3: #f6935f;
   --q4: #e8612f; --q5: #c43d1b; --q6: #8c2410;
   /* map: a cool sea, land without attacks at the "none" end of the heat
-     ramp, borders that show. The same in dark mode (see the map section) */
+     ramp, borders that show */
   --sea: #dde6ee; --land: #fbfbfb; --coast: #a9a9a9;
   --tip-bg: #191919; --tip-ink: #efefef;
   --radius: 8px;
@@ -35,11 +35,14 @@
     --s1: #338ced;
     --s2: #e24d8b;
     --info: #e24d8b;
-    /* heat on dark: dull maroon (few) to vivid red (many). More is more
-       saturated, not paler: a ramp ending in light peach read backwards
-       (the countries with most attacks looked the faintest) */
-    --q0: #232323; --q1: #4a1d16; --q2: #6e1f15; --q3: #962113;
-    --q4: #bf2411; --q5: #e2290f; --q6: #ff3416;
+    /* heat on dark: more is darker here too, as in light mode: bright
+       yellow (few) through orange and red to dark maroon (many). Zero is
+       a neutral gray, read as "none" rather than as a step of the scale;
+       the maroon stays apart from it and from the sea by its hue and by
+       a little lightness (1.4:1 against both). */
+    --q0: #232323; --q1: #ffe08a; --q2: #fdb05e; --q3: #f2773a;
+    --q4: #d6432a; --q5: #ad2620; --q6: #7a1a17;
+    --sea: #0b0e12; --land: #2a2a2a; --coast: #5c5c5c;
     --tip-bg: #efefef; --tip-ink: #191919;
   }
 }
@@ -382,18 +385,6 @@ html.mapfull { overflow: hidden; }
   fill: var(--ink); stroke: var(--surface); paint-order: stroke; stroke-linejoin: round;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500;
   dominant-baseline: middle; pointer-events: none;
-}
-/* Dark mode: the map stays a light "paper" map, a little dimmed, so the
-   scale means the same in both modes (more attacks = darker red). On a
-   dark sea the most attacked countries would sink into it, and a ramp
-   turned around (more = brighter) read backwards. */
-@media (prefers-color-scheme: dark) {
-  .map, .maplegend {
-    --q1: #fde3d3; --q2: #fbbf9c; --q3: #f6935f;
-    --q4: #e8612f; --q5: #c43d1b; --q6: #8c2410;
-  }
-  .map { --ink: #191919; --surface: #ffffff; }
-  .map > svg, .maplegend .cell { filter: brightness(0.82); }
 }
 .maplegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; margin-top: 8px; }
 .maplegend .ramp { margin-top: 0; }
